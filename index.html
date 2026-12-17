@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EBC Project Hub</title>
-<meta name="claude:search" content="A project work hub for a data platform delivery team, in the style of ClickUp, Monday.com and Asana. Each person opens the link and picks their name; leads assign plan tasks, members post a daily status (done, not done, challenge, risk) and open tickets to other teams. Shows a project summary with the plan timeline and deliverables per step, people cards with progress rings, a timeline of who works where, a WBS with owners and percent complete, reports, chats, and a setup screen to import the plan and team from Excel.">
+<meta name="claude:search" content="A project work hub for a data platform delivery team, in the style of ClickUp, Monday.com and Asana. Each person opens the link and picks their name; leads assign plan tasks, members post a daily status (done, not done, challenge, risk) and open tickets to other teams. Shows a project summary with the plan timeline and deliverables per step, people cards with progress rings, a timeline of who works where, a WBS with owners and percent complete, reports, chats, and a setup screen to import the plan and team from Excel. Without signing in, visitors can try a demo copy whose changes stay in their browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Carlito:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -599,6 +599,8 @@ function render() {
   if (!S.me.isOwner && S.ready) S.entered = !!realPerson();
   resolveNames([...Object.values(S.chatT).map(m=>m.by), ...Object.values(S.chatL).map(m=>m.by), ...Object.values(S.changes).map(c=>c.requestedBy), S.me.id]);
   const top = [];
+  if (S.demo) top.push(h("div",{class:"note"}, h("b",null,"Demo copy. "), "You're trying the hub with its data as of "+stamp(S.demo.at)+". Everything you change stays in this browser only and doesn't reach the team. ",
+    h("button",{class:"btn s",onclick:()=>{ S.db.reset(); location.reload(); }},"Reset the demo")));
   if (S.noDb) top.push(h("div",{class:"note warn"},"The shared project data isn't available in this view. Open the hub in Claude, signed in, to use it."));
   else if (S.err) top.push(h("div",{class:"note warn"},"The connection to the shared data stopped. Reload the page to reconnect."));
   else if (S.slow && !S.ready) top.push(h("div",{class:"note warn"},"The shared data can't be reached yet. It will appear as soon as the connection answers."));
@@ -1650,6 +1652,13 @@ function viewSetup() {
       for (const id of Object.keys(S.claims).filter(x => x.startsWith("demo-"))) { if (await del("claims/"+id)) n++; }
       if (S.cfg && S.cfg.sample) await patch("config/project", {sample:null});
       say("Done: "+n+" records deleted. The hub is ready for the real start. Now set the real start date in step 1."); conf.value = ""; e.target.disabled = false; }},"Delete the selected data"))));
+  // 5 demo copy
+  if (!S.demo) w.append(h("div",{class:"setcard"}, h("h2",null,"5 · Demo copy for people without Claude"),
+    h("p",{class:"meta"},"Downloads demo.json: a copy of the hub's data, without sign-in records and without the leads chat. Once it is published beside the page, anyone who opens the link without signing in can try the whole hub on this copy; what they change stays in their own browser."),
+    h("button",{class:"btn p",onclick:async e => { e.target.disabled = true; say("Collecting the data for the demo copy…"); const cols = {}; let n = 0;
+      for (const k of DEMO_COLS) { try { const snap = await S.db.collection(k).get(); cols[k] = {}; snap.docs.forEach(d => { cols[k][d.id] = d.data(); n++; }); } catch { say("Couldn't read "+k+"."); } }
+      await saveFile("demo.json", JSON.stringify({at:Date.now(), owner:S.me.id, ownerName:S.me.name || "Delivery manager", cols}));
+      say("demo.json is ready: "+n+" records."); e.target.disabled = false; }},"Download the demo data (demo.json)")));
   return w;
 }
 
@@ -1893,6 +1902,29 @@ function applyPlan() {
   START = WBS0.reduce((m,t)=>t.s&&t.s<m?t.s:m,"9999");
   if (S.dayAuto) { const td = todayStr(), d1 = td < START ? START : td; S.preStart = td < START; if (d1!==S.day) { S.day = d1; subDay(); } }
 }
+/* ---------- Demo copy: runs on demo.json in the viewer's browser when the shared data isn't available ---------- */
+function memDb(seed) {
+  const KEY = "ebc-hub-demo-v1"; let data = null;
+  try { data = JSON.parse(localStorage.getItem(KEY) || "null"); } catch {}
+  if (!data || data.src!==seed.at) data = {src:seed.at, cols:JSON.parse(JSON.stringify(seed.cols||{}))};
+  const subs = new Set(), clone = v => JSON.parse(JSON.stringify(v));
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} };
+  const col = n => data.cols[n] || (data.cols[n] = {});
+  const snapOf = (n, conds) => { const docs = Object.entries(col(n)).filter(([,v]) => conds.every(([f,op,x]) => op===">=" ? v[f]>=x : op==="<=" ? v[f]<=x : v[f]===x)).map(([id,v]) => ({id, data:() => clone(v)})); return {docs, size:docs.length, metadata:{fromCache:false}}; };
+  const fire = n => { for (const s of subs) if (s.n===n) s.go(); };
+  const write = (n, id, fn) => { const c = col(n), v = fn(c[id]); if (v===undefined) delete c[id]; else c[id] = v; save(); setTimeout(() => fire(n), 0); };
+  let seq = 0; const nid = () => "d"+Date.now().toString(36)+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
+  function docRef(n, id) { return { id,
+    set: async d => write(n, id, () => clone(d)),
+    update: async d => write(n, id, o => { if (!o) throw {code:"not_found"}; return {...o, ...clone(d)}; }),
+    delete: async () => write(n, id, () => undefined),
+    onSnapshot: cb => { const s = {n, go:() => { const v = col(n)[id]; cb({exists:!!v, data:() => v ? clone(v) : undefined}); }}; subs.add(s); setTimeout(s.go, 0); return () => subs.delete(s); } }; }
+  function query(n, conds) { return { where:(f,op,x) => query(n, [...conds, [f,op,x]]), get: async () => snapOf(n, conds), doc: id => docRef(n, id || nid()),
+    onSnapshot: cb => { const s = {n, go:() => cb(snapOf(n, conds))}; subs.add(s); setTimeout(s.go, 0); return () => subs.delete(s); } }; }
+  return { collection: n => query(n, []), doc: p => { const [n,id] = p.split("/"); return docRef(n, id); }, reset: () => { try { localStorage.removeItem(KEY); } catch {} } };
+}
+async function loadDemo() { try { const r = await fetch("demo.json", {cache:"no-store"}); if (!r.ok) return null; const j = await r.json(); return j && j.cols ? j : null; } catch { return null; } }
+const DEMO_COLS = ["people","work","checkins","comments","changes","decisions","status","issues","tickets","tmsgs","chat_team","reports","plan","config"];
 let unC = null, unR = null, timer = null;
 const asMap = snap => { const m = {}; snap.docs.forEach(d => { m[d.id] = {...d.data(), id:d.id}; }); return m; };
 function listen(q, key, onFirst) { return q.onSnapshot(snap => { S[key] = asMap(snap); if (onFirst) onFirst(snap); schedule(); }, err => { if (key!=="chatL") S.err = err && err.code; schedule(); }); }
@@ -1914,11 +1946,13 @@ async function boot() {
   const t = location.hash.slice(1); if (TABS.some(x => x[0]===t)) S.tab = t;
   render();
   const use = n => (window.claude && window.claude.use) ? window.claude.use(n) : Promise.resolve(null);
-  const [db, user, dl, ai] = await Promise.all([use("db"), use("user"), use("downloads"), use("sample")]);
+  let [db, user, dl, ai] = await Promise.all([use("db"), use("user"), use("downloads"), use("sample")]);
   S.user = user; S.dl = dl; S.ai = ai;
   if (user) { const me = await user.me(); S.me = {id:me.id, name:me.name, avatarUrl:me.avatarUrl, isOwner:me.isOwner}; S.admin = await user.canEdit();
     const cw = await user.can("data.write"); S.canWrite = cw===null ? true : cw; }
   else S.canWrite = false;
+  if (!db) { const seed = await loadDemo();
+    if (seed) { db = memDb(seed); S.demo = {at:seed.at}; S.me = {id:seed.owner || "demo-owner", name:seed.ownerName || "Delivery manager", avatarUrl:"", isOwner:true}; S.admin = true; S.canWrite = true; S.names[S.me.id] = {n:S.me.name, g:false}; } }
   if (S.me.isOwner) { try { const sk = JSON.parse(localStorage.getItem(skipKey()) || "null"); if (sk) { S.entered = true; S.as = sk.kind==="self" ? {kind:"dm"} : sk; } } catch {} }
   else S.session = loadSession();
   if (!db) { S.noDb = true; S.ready = true; render(); return; }
