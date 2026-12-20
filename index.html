@@ -300,7 +300,7 @@ const TDUE = {urgent:0, high:1, normal:2, low:5};
 const CHECKN = Object.fromEntries(CHECK);
 const PRI = [["urgent","Urgent"],["high","High"],["normal","Normal"],["low","Low"]];
 const PRIN = Object.fromEntries(PRI), PRANK = {urgent:0,high:1,normal:2,low:3};
-const TABS = [["home","Home"],["project","Project summary"],["summary","Summary"],["mytasks","My tasks"],["teams","Teams"],["timeline","Timeline"],["plan","Plan (WBS)"],["workload","Workload"],["tickets","Tickets"],["reports","Reports"],["chat","Chat"],["approvals","Approvals"],["risks","Risks & issues"],["inbox","Inbox"],["people","People"],["setup","Setup"],["milestones","Milestones"],["client","Project status"],["pack","Status report pack"]];
+const TABS = [["home","Home"],["project","Project summary"],["summary","Summary"],["mytasks","My tasks"],["teams","Teams"],["timeline","Timeline"],["plan","Plan (WBS)"],["workload","Workload"],["tickets","Tickets"],["reports","Reports"],["chat","Chat"],["approvals","Approvals"],["risks","Risks & issues"],["inbox","Inbox"],["people","People"],["setup","Setup"],["milestones","Milestones"],["client","Project status"],["pack","Status report pack"],["ebcsetup","What EBC sees"]];
 let START = WBS0.reduce((m,t)=>t.s&&t.s<m?t.s:m,"9999");
 const CAP = 8, DEF_DAY = 4;
 
@@ -557,7 +557,7 @@ const flush = () => { if (dirty) setTimeout(() => { if (!typing()) { dirty = fal
 main.addEventListener("focusout", flush); drawerEl.addEventListener("focusout", flush);
 
 function tabsFor(r) {
-  if (r==="dm") return ["home","project","mytasks","teams","timeline","plan","milestones","workload","tickets","reports","pack","chat","approvals","risks","inbox","people","setup"];
+  if (r==="dm") return ["home","project","mytasks","teams","timeline","plan","milestones","workload","tickets","reports","pack","chat","approvals","risks","ebcsetup","inbox","people","setup"];
   if (r==="lead") return ["mytasks","project","teams","timeline","plan","milestones","workload","tickets","reports","chat","approvals","risks","inbox","people"];
   if (r==="member") return ["summary","mytasks","project","milestones","tickets","chat","inbox"];
   if (r==="client") return ["client", ...(clientCfg().tickets ? ["tickets","inbox"] : [])];
@@ -572,8 +572,8 @@ const markSeenNow = k => { try { localStorage.setItem(seenKey(k), String(Date.no
 function chatUnread() { const me = S.me.id; let n = 0;
   for (const [k,m] of [["team",S.chatT],["leads",S.chatL]]) { if (k==="leads" && !isLeadReal()) continue; const s = seenAt("chat-"+k); n += Object.values(m).filter(x => x.at>s && x.by!==me).length; } return n; }
 /* Navigation: six sections, each with its own sub-views. Inbox and Setup live in the header. */
-const SECTIONS = [["client","Project status",["client"]],["home","Home",["home","summary","mytasks"]],["plan","Plan",["project","plan","timeline","milestones"]],["team","Teams",["teams","people","workload"]],["control","Control",["risks","approvals","tickets"]],["reports","Reports",["reports","pack"]],["chat","Chat",["chat"]]];
-const SUBL = {home:"Overview", summary:"My day", mytasks:"My tasks", project:"Overview", plan:"WBS", timeline:"Timeline", milestones:"Milestones", teams:"Teams", people:"People", workload:"Workload", risks:"Risks & issues", approvals:"Change requests", tickets:"Tickets", reports:"Reports", pack:"Status report pack", chat:"Chat"};
+const SECTIONS = [["client","Project status",["client"]],["home","Home",["home","summary","mytasks"]],["plan","Plan",["project","plan","timeline","milestones"]],["team","Teams",["teams","people","workload"]],["control","Control",["risks","approvals","tickets"]],["reports","Reports",["reports","pack"]],["ebc","EBC view",["ebcsetup"]],["chat","Chat",["chat"]]];
+const SUBL = {home:"Overview", summary:"My day", mytasks:"My tasks", project:"Overview", plan:"WBS", timeline:"Timeline", milestones:"Milestones", teams:"Teams", people:"People", workload:"Workload", risks:"Risks & issues", approvals:"Change requests", tickets:"Tickets", reports:"Reports", pack:"Status report pack", ebcsetup:"What EBC sees", chat:"Chat"};
 const subLabel = (id, r) => id==="teams" && r==="lead" ? "My team" : SUBL[id] || id;
 const lastSub = {};
 const tabBadge = (id, r) => id==="approvals" && r==="dm" ? pendingCount() : id==="chat" ? chatUnread() : id==="tickets" ? ticketBadge() : 0;
@@ -621,11 +621,11 @@ function render() {
     role()==="dm" ? "Before the real start: Setup → Start fresh, then set the start date. " : "",
     S.day!==smp.asOf ? h("button",{class:"btn s",onclick:()=>setDay(smp.asOf)},"Show "+fmt(smp.asOf)) : null));
   if (S.preStart && S.day===START) top.push(h("div",{class:"note"},"The project plan starts on "+fmtLong(START)+". You're seeing day 1; use the date arrows to move."));
-  if (S.me.isOwner && S.as.kind==="client") top.push(h("div",{class:"note"},"You're previewing the EBC customer view"+(viewPerson() ? " as "+viewPerson().name : "")+". Only what you switch on in “Choose what EBC sees” appears here. ",
-    h("button",{class:"btn s",onclick:clientSettingsDialog},"Choose what EBC sees"), " ", h("button",{class:"btn s",onclick:()=>{ S.as = {kind:"dm"}; S.tab = null; render(); }},"Back to delivery manager")));
+  if (S.me.isOwner && S.as.kind==="client") top.push(h("div",{class:"note"},"You're previewing the EBC customer view"+(viewPerson() ? " as "+viewPerson().name : "")+". EBC sees only the items you picked on “What EBC sees”. ",
+    h("button",{class:"btn s",onclick:clientSettingsDialog},"What EBC sees"), " ", h("button",{class:"btn s",onclick:()=>{ S.as = {kind:"dm"}; S.tab = null; render(); }},"Back to delivery manager")));
   else if (S.me.isOwner && S.as.kind!=="dm") top.push(h("div",{class:"note"},"You're previewing what "+(viewPerson() ? viewPerson().name : "this lead")+" sees. Changes you make here are saved as yours. ", h("button",{class:"btn s",onclick:()=>{ S.as = {kind:"dm"}; S.tab = null; render(); }},"Back to delivery manager")));
   const tab = curTab();
-  const v = {client:viewClient, pack:viewPack, home:viewHome, project:viewProject, setup:viewSetup, timeline:viewTimeline, summary:viewSummary, mytasks:viewMyTasks, teams:viewTeams, plan:viewPlan, workload:viewWorkload, tickets:viewTickets, reports:viewReports, chat:viewChat, approvals:viewApprovals, risks:viewRisks, inbox:viewInbox, people:viewPeople, milestones:viewMilestones}[tab];
+  const v = {client:viewClient, ebcsetup:viewEbcSetup, pack:viewPack, home:viewHome, project:viewProject, setup:viewSetup, timeline:viewTimeline, summary:viewSummary, mytasks:viewMyTasks, teams:viewTeams, plan:viewPlan, workload:viewWorkload, tickets:viewTickets, reports:viewReports, chat:viewChat, approvals:viewApprovals, risks:viewRisks, inbox:viewInbox, people:viewPeople, milestones:viewMilestones}[tab];
   const cs = sectionOf(tab, role()); if (cs) lastSub[cs[0]] = tab;
   const sub = cs && cs[2].length>1 ? h("nav",{class:"subnav","aria-label":cs[1]}, cs[2].map(id => { const n = tabBadge(id, role()); return h("button",{"aria-current":id===tab?"page":null, onclick:()=>{ location.hash = id; }}, subLabel(id, role()), n ? h("span",{class:"badge"}, n) : null); })) : null;
   main.replaceChildren(...top, ...(sub ? [sub] : []), v ? v() : h("div",{class:"empty"},"Nothing to show."));
@@ -654,9 +654,9 @@ function viewEntry() {
       h("div",{class:"ecard"}, h("h3",null,"Delivery manager"), h("p",{class:"meta"},"Every team's health, approvals, reports, people and both chats."), h("button",{class:"btn p",onclick:()=>enter({kind:"dm"}, rem.checked)},"Enter as delivery manager")),
       h("div",{class:"ecard"}, h("h3",null,"Team lead view"), h("p",{class:"meta"},"See exactly what a lead sees: the team board, assignments and their team's plan."), field("Team", tSel), h("div",{style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"lead", team:tSel.value}, false)},"Preview as lead"))),
       h("div",{class:"ecard"}, h("h3",null,"Team member view"), h("p",{class:"meta"},"See one person's tasks and daily updates."), pSel.options.length ? [field("Person", pSel), h("div",{style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"person", pid:pSel.value}, false)},"Preview as member"))] : h("p",{class:"meta"},"Add people on the People tab first.")),
-      h("div",{class:"ecard"}, h("h3",null,"EBC customer view"), h("p",{class:"meta"},"What EBC sees: project status, risks you share, what BBI needs from EBC, and their tickets. You choose what's shown."),
+      h("div",{class:"ecard"}, h("h3",null,"EBC customer view"), h("p",{class:"meta"},"EBC sees only the items you pick: status, risks, points needed from EBC, milestones and workstreams, plus their tickets."),
         cSel.options.length ? field("EBC contact", cSel) : h("p",{class:"meta"},"No EBC contacts yet: add them on Teams → People."),
-        h("div",{class:"row",style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"client", pid:cSel.value||null}, false)},"Preview as EBC"), h("button",{class:"btn",onclick:clientSettingsDialog},"Choose what EBC sees")))), remRow);
+        h("div",{class:"row",style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"client", pid:cSel.value||null}, false)},"Preview as EBC"), h("button",{class:"btn",onclick:clientSettingsDialog},"What EBC sees")))), remRow);
     return w;
   }
   return viewSignIn(w);
@@ -1208,7 +1208,7 @@ function issueTable(list, actions) {
     h("td",null, TEAM[i.team]||""), h("td",null, i.pid ? pname(i.pid) : uname(i.raisedBy), h("div",{class:"meta"}, fmt(i.date))),
     h("td",null, chip(i.state==="open"?"Open":"Closed", i.state==="open"?"amber":"green")),
     h("td",null, actions && canLead(i.team) ? h("button",{class:"btn s",onclick:()=>patch("issues/"+i.id, i.state==="open" ? {state:"closed", closedAt:Date.now(), closedBy:S.me.id} : {state:"open"})}, i.state==="open" ? "Close" : "Reopen") : null,
-      actions && role()==="dm" && S.canWrite && clientCfg().risks==="picked" ? h("button",{class:"btn s"+(i.client?" ok":""), style:"margin-top:4px", title:"Show this one in the EBC customer view", onclick:()=>patch("issues/"+i.id, {client:!i.client})}, i.client ? "✓ Shown to EBC" : "Show to EBC") : null))));
+      actions && role()==="dm" && S.canWrite ? h("button",{class:"btn s"+(clientCfg().risks[i.id]?" ok":""), style:"margin-top:4px", title:"Show this one in the EBC customer view", onclick:()=>toggleRisk(i.id)}, clientCfg().risks[i.id] ? "✓ Shown to EBC" : "Show to EBC") : null))));
 }
 function viewRisks() {
   const w = h("div"), f = S.rf, all = Object.values(S.issues), open = all.filter(i => i.state==="open");
@@ -1291,7 +1291,7 @@ function viewPeople() {
       : h("p",{class:"meta"},"Nobody yet.")); })));
   if (dm) { const cs = clientList();
     w.append(h("div",{class:"card",style:"margin-top:14px"}, h("div",{class:"row between"}, h("h3",{style:"margin:0;font-size:19px"},"EBC contacts (customer)"),
-        h("div",{class:"row"}, h("button",{class:"btn s",onclick:clientSettingsDialog},"Choose what EBC sees"), h("button",{class:"btn s p",onclick:()=>clientDialog(null)},"Add an EBC contact"))),
+        h("div",{class:"row"}, h("button",{class:"btn s",onclick:clientSettingsDialog},"What EBC sees"), h("button",{class:"btn s p",onclick:()=>clientDialog(null)},"Add an EBC contact"))),
       h("p",{class:"meta"},"They see only the customer view: never the team chat, tasks, workload or internal tickets."),
       cs.length ? cs.map(p => h("div",{class:"row",style:"padding:8px 0;border-top:1px solid var(--line);margin-top:8px"}, avatar(p.id),
         h("div",{style:"flex:1"}, h("b",null,p.name), h("div",{class:"meta"}, [p.title, lastSignIn(p.id) ? "Last opened the hub "+stamp(lastSignIn(p.id)) : "Hasn't opened the hub yet"].filter(Boolean).join(" · "))),
@@ -1711,7 +1711,7 @@ async function tSet(t, data, log) { if (!await patch("tickets/"+t.id, {...data, 
 function newTicketDialog(preset) {
   const me = myPid(), myT = myTeam(), cli = role()==="client", others = TEAMS.filter(([k]) => k!==myT);
   const tOpts = cli ? [["PM","BBI delivery manager"], ...TEAMS.filter(([k]) => k!=="PM").map(([k,n]) => [k, "BBI – "+n+" team"])]
-    : [...TEAMS.map(([k,n]) => [k, n+(k===myT ? " (my team)" : "")]), ["EBC","EBC (customer)"]];
+    : [...TEAMS.map(([k,n]) => [k, n+(k===myT ? " (my team)" : "")]), ...(role()==="dm" ? [["EBC","EBC (customer)"]] : [])];
   const team = sel("t-team", tOpts, preset.toTeam || (cli ? "PM" : (others[0]||TEAMS[0])[0]));
   const person = h("select",{id:"t-person"});
   const fillP = () => { const v = person.value; person.replaceChildren(h("option",{value:""}, team.value==="EBC" ? "Any EBC contact" : "Anyone in the team – the lead picks the owner"), ...(cli ? [] : poolOf(team.value)).filter(x => x.id!==me).map(x => h("option",{value:x.id}, x.name+" · "+(x.title||LEVEL[x.level])))); if ([...person.options].some(o => o.value===v)) person.value = v; };
@@ -1813,81 +1813,114 @@ function drawTicketPanel() {
   if (!had) sec.querySelector("button").focus();
 }
 
-/* ---------- EBC customer view: the delivery manager chooses what EBC sees ---------- */
-const CLIENT_DEF = {status:true, workstreams:true, milestones:true, needs:true, needsDays:30, shared:false, risks:"picked", tickets:true, leads:false, note:""};
-const clientCfg = () => ({...CLIENT_DEF, ...(S.ccfg||{})});
-function clientSettingsDialog() {
-  const c = clientCfg(), cb = (id, on, lbl, hint) => { const x = h("input",{type:"checkbox", id, checked:!!on}); return [x, h("div",{class:"row",style:"align-items:flex-start;margin:6px 0"}, x, h("label",{for:id,style:"margin:0;color:var(--ink)"}, h("b",null,lbl), hint ? h("span",{class:"meta",style:"display:block"}, hint) : null))]; };
-  const [st, stR] = cb("cc-status", c.status, "Overall status and progress", "The on track / at risk / off track headline and the progress bar against the plan.");
-  const [ws, wsR] = cb("cc-ws", c.workstreams, "Progress by workstream", "One bar per delivery step (Dev, Prod, DR, use cases…).");
-  const [ld, ldR] = cb("cc-leads", c.leads, "Show BBI lead names on workstreams", null);
-  const [ms, msR] = cb("cc-ms", c.milestones, "Key milestones", "Kick-off, Dev live, go-lives, DR live and so on, with their dates.");
-  const [nd, ndR] = cb("cc-needs", c.needs, "What we need from EBC", "Plan tasks owned by EBC (approvals, access, environments, testers) that are late or due soon, plus tickets BBI sent to EBC.");
-  const [sh, shR] = cb("cc-shared", c.shared, "Also list tasks shared by BBI & EBC", "Off: only tasks EBC owns alone.");
-  const days = h("input",{id:"cc-days", type:"number", min:"5", max:"120", step:"5", value:String(c.needsDays), style:"width:90px"});
-  const rk = sel("cc-risks", [["none","Don't show risks"],["picked","Only the ones I mark “Show to EBC”"],["high","All open high-severity risks"],["all","All open risks & issues"]], c.risks);
-  const [tk, tkR] = cb("cc-tk", c.tickets, "EBC can open and follow tickets", "EBC sees only tickets they opened or that BBI sent to EBC, never internal team tickets.");
-  const note = h("textarea",{id:"cc-note", value:c.note||"", placeholder:"Optional message shown at the top of the EBC view, e.g. this week's key point or a request."});
-  const m = modal("Choose what EBC sees", h("div",null,
-      h("p",{class:"meta"},"These switches decide what EBC contacts see in their view. Your internal pages (team chat, tasks, workload, people, approvals, reports) are never shown to them."),
-      stR, wsR, h("div",{style:"margin-left:28px"}, ldR), msR, ndR, h("div",{style:"margin-left:28px"}, shR, field("Look ahead (calendar days)", days)),
-      field("Risks & issues", rk), tkR, field("Message to EBC", note)),
-    h("button",{class:"btn p",onclick:async()=>{
-      const v = {status:st.checked, workstreams:ws.checked, leads:ld.checked, milestones:ms.checked, needs:nd.checked, shared:sh.checked, needsDays:Math.max(5, Math.min(120, +days.value || 30)), risks:rk.value, tickets:tk.checked, note:note.value.trim(), at:Date.now(), by:S.me.id};
-      if (await put("config/customer", v)) { m.remove(); toast("Saved. The EBC view is updated."); } }},"Save"));
-}
-function clientRisks() { const mode = clientCfg().risks; if (mode==="none") return [];
-  return Object.values(S.issues).filter(i => i.state==="open" && (mode==="all" || (mode==="high" && i.severity==="High") || (mode==="picked" && i.client)))
-    .sort((a,b) => ({High:0,Medium:1,Low:2}[a.severity]-({High:0,Medium:1,Low:2}[b.severity])) || b.at-a.at); }
-function clientNeeds(D) {
-  const c = clientCfg(), until = addDays(D, c.needsDays);
-  const tasks = leaves().filter(t => (c.shared ? /EBC/.test(t.o||"") : t.o==="EBC") && t.s && t.s<=until && LEAF[t.i] && LEAF[t.i].status!=="Completed").sort((a,b) => a.e<b.e?-1:a.e>b.e?1:0);
-  const tks = tList().filter(t => t.toTeam==="EBC" && ticketOpen(t)).sort((a,b) => a.due<b.due?-1:1);
-  return {tasks, tks};
-}
-function needChip(t, D) { const L = LEAF[t.i]; if (t.e<D) return chip("Late","red"); if (t.s<=D) return chip(L && L.status==="In progress" ? "In progress" : "Due now", "amber"); return chip("From "+fmt(t.s),"grey"); }
+/* ---------- EBC customer view: EBC sees only what the delivery manager picks, item by item ---------- */
+/* config/customer: {status, leads, tickets, note, risks:{issueId:{text}}, needs:[{id, wbs?|title, due?, note?, done?}], ms:[wbsId], ws:[phaseId]} */
+const CLIENT_DEF = {status:false, leads:false, tickets:true, note:"", risks:{}, needs:[], ms:[], ws:[]};
+const clientCfg = () => { const c = {...CLIENT_DEF, ...(S.ccfg||{})};
+  if (!c.risks || typeof c.risks!=="object" || Array.isArray(c.risks)) c.risks = {}; if (!Array.isArray(c.needs)) c.needs = []; if (!Array.isArray(c.ms)) c.ms = []; if (!Array.isArray(c.ws)) c.ws = []; return c; };
+async function saveClient(part) { return put("config/customer", {...clientCfg(), ...part, at:Date.now(), by:S.me.id}); }
+const clientSettingsDialog = () => { if (S.me.isOwner) { S.as = {kind:"dm"}; S.entered = true; } closePanel(); location.hash = "ebcsetup"; render(); };
+function toggleRisk(id) { const r = {...clientCfg().risks}; if (r[id]) delete r[id]; else r[id] = {text:""}; return saveClient({risks:r}); }
+function clientRisks() { const sel = clientCfg().risks;
+  return Object.values(S.issues).filter(i => i.state==="open" && sel[i.id]).map(i => ({...i, shownTitle:(sel[i.id].text||"").trim() || i.title, shownDetail: sel[i.id].detail!=null ? sel[i.id].detail : i.detail}))
+    .sort((a,b) => sevN(a.severity)-sevN(b.severity) || b.at-a.at); }
+const needOpen = (n, D) => n.wbs ? !!(EMAP[n.wbs] && LEAF[n.wbs] && LEAF[n.wbs].status!=="Completed") : !n.done;
+function needRow(n, D) { const t = n.wbs && EMAP[n.wbs];
+  if (t) { const L = LEAF[t.i], st = L && L.status==="Completed" ? chip("Done","green") : t.e<D ? chip("Late","red") : t.s<=D ? chip(L && L.status==="In progress" ? "In progress" : "Due now","amber") : chip("From "+fmt(t.s),"grey");
+    return {title:(n.title||"").trim() || t.n, note:n.note||"", due:t.e, st, late:L && L.status!=="Completed" && t.e<D, ref:t.i}; }
+  return {title:n.title||"", note:n.note||"", due:n.due||null, st: n.done ? chip("Done","green") : n.due && n.due<D ? chip("Late","red") : chip(n.due ? "Due "+fmt(n.due) : "Open", n.due && n.due<=addWork(D,5) ? "amber" : "grey"), late:!n.done && n.due && n.due<D, ref:""}; }
 function viewClient() {
   const D = S.day, c = clientCfg(), w = h("div"), impl = leaves().filter(implLeaf), r = roll(impl), hs = health3(r);
-  const ms = KEY_MS.map(([i,l]) => [EMAP[i], l]).filter(x => x[0]), prod = ms.find(x => x[0].i==="3.2.7.4"), end = ms.find(x => x[0].i==="1.11");
-  const risks = clientRisks(), nd = c.needs ? clientNeeds(D) : {tasks:[], tks:[]}, myT = tList().filter(t => t.fromTeam==="EBC" && ticketOpen(t));
+  const risks = clientRisks(), needs = c.needs.filter(n => !n.wbs || EMAP[n.wbs]).map(n => ({n, x:needRow(n, D)})), openNeeds = needs.filter(o => needOpen(o.n, D));
+  const toEbc = tList().filter(t => t.toTeam==="EBC" && ticketOpen(t)).sort((a,b) => a.due<b.due?-1:1), myT = tList().filter(t => t.fromTeam==="EBC" && ticketOpen(t));
+  const ms = c.ms.map(i => EMAP[i]).filter(Boolean).sort((a,b) => a.e<b.e?-1:1), ws = PHASES.filter(([id]) => c.ws.includes(id));
   w.append(h("div",{class:"hero"}, h("div",null, h("p",{class:"meta",style:"margin:0 0 4px"},"EBC Enterprise Data & Analytics Platform · delivered by BBI"),
-      h("h1",null, c.status ? "The project is "+hs[0].toLowerCase() : "Project status"),
-      h("p",{class:"sub",style:"margin:0"}, dayLine(D)+(prod ? " · Prod go-live "+fmt(prod[0].e) : "")+(end ? " · implementation complete "+fmt(end[0].e) : ""))),
+      h("h1",null, c.status ? "The project is "+hs[0].toLowerCase() : "Project status"), h("p",{class:"sub",style:"margin:0"}, fmtLong(D))),
     c.status ? h("div",null, h("div",{class:"row between"}, h("span",{class:"meta"},"Implementation progress"), chip(hs[0], hs[1])), pbar(r.pct, r.exp, hs[1]), h("div",{class:"meta"}, r.pct+"% done · the plan expects "+r.exp+"% by this day")) : null));
   if (c.note) w.append(h("div",{class:"note",style:"border-left:4px solid var(--navy)"}, h("b",null,"From the BBI delivery manager: "), h("span",{class:"pre"}, c.note)));
   const k = (n,l,cl) => h("div",{class:"kpi"+(cl?" "+cl:"")}, h("b",null,n), h("span",null,l));
-  w.append(h("div",{class:"kpis"}, c.status ? k(r.pct+"%","implementation done") : null,
-    c.needs ? k(nd.tasks.filter(t => t.s<=D).length + nd.tks.length, "items needed from EBC now", nd.tasks.some(t => t.e<D) || nd.tks.some(t => tHealth(t)[1]==="red") ? "bad" : null) : null,
-    c.risks!=="none" ? k(risks.length, "open risks & issues shown", risks.some(i => i.severity==="High") ? "warnk" : null) : null,
-    c.tickets ? k(myT.length, "open tickets from EBC") : null));
-  if (c.needs) {
-    w.append(h("h2",null,"What we need from EBC"), h("p",{class:"meta",style:"margin-top:-4px"},"Plan tasks EBC "+(c.shared ? "owns or shares with BBI" : "owns")+" that are late, running, or start in the next "+c.needsDays+" days, and open requests BBI sent to EBC."));
-    if (nd.tks.length) w.append(tbl(["Request","Priority","Status","Answer by"], nd.tks.map(t => { const hh = tHealth(t); return h("tr",{class:hh[1]==="red"?"bad":null},
-      h("td",null, h("button",{class:"btn link",onclick:()=>openTicket(t.id)}, tNo(t)+" "+t.title), h("div",{class:"meta"}, (TTYPE[t.type]||"")+" · from "+pname(t.fromPid))),
+  const kp = [c.status ? k(r.pct+"%","implementation done") : null, needs.length || toEbc.length ? k(openNeeds.length + toEbc.length, "open items needed from EBC", openNeeds.some(o => o.x.late) || toEbc.some(t => tHealth(t)[1]==="red") ? "bad" : null) : null,
+    risks.length ? k(risks.length, "open risks & issues", risks.some(i => i.severity==="High") ? "warnk" : null) : null, c.tickets ? k(myT.length, "open tickets from EBC") : null].filter(Boolean);
+  if (kp.length) w.append(h("div",{class:"kpis"}, kp));
+  if (needs.length || toEbc.length) {
+    w.append(h("h2",null,"What we need from EBC"));
+    if (needs.length) w.append(tbl(["What EBC needs to do","Needed by","Status"], needs.map(({x}) => h("tr",{class:x.late?"bad":null},
+      h("td",null, h("b",null, x.title), x.note ? h("div",{class:"pre meta"}, x.note) : null), h("td",null, x.due ? fmt(x.due) : "—"), h("td",null, x.st)))));
+    if (toEbc.length) w.append(h("p",{class:"meta",style:"margin-top:12px"},"Requests from BBI"), tbl(["Request","Priority","Status","Answer by"], toEbc.map(t => { const hh = tHealth(t); return h("tr",{class:hh[1]==="red"?"bad":null},
+      h("td",null, h("button",{class:"btn link",onclick:()=>openTicket(t.id)}, tNo(t)+" "+t.title), h("div",{class:"meta"}, TTYPE[t.type]||"")),
       h("td",null, h("span",{style:"white-space:nowrap"}, flag(t.priority), PRIN[t.priority||"normal"])), h("td",null, tStatChip(t)), h("td",null, chip(hh[0], hh[1]))); })));
-    w.append(nd.tasks.length ? tbl(["ID","What EBC needs to do","Owner","Dates","Status"], nd.tasks.map(t => h("tr",{class:t.e<D?"bad":null},
-      h("td",{class:"meta"}, t.i), h("td",null, h("b",null, t.n)), h("td",null, t.o), h("td",null, fmt(t.s)+" – "+fmt(t.e)), h("td",null, needChip(t, D)))))
-      : h("div",{class:"empty"},"Nothing needed from EBC in the next "+c.needsDays+" days."));
   }
-  if (c.risks!=="none") {
-    w.append(h("h2",null,"Risks & issues"));
-    w.append(risks.length ? tbl(["Severity","Risk or issue","Area","Raised"], risks.map(i => h("tr",null,
-      h("td",null, chip(i.severity, i.severity==="High"?"red":i.severity==="Medium"?"amber":"grey")),
-      h("td",null, h("b",null,i.title), i.detail ? h("div",{class:"pre meta"}, i.detail) : null), h("td",null, TEAM[i.team]||""), h("td",null, fmt(i.date)))))
-      : h("div",{class:"empty"},"No open risks or issues to show."));
-  }
-  if (c.milestones) w.append(h("h2",null,"Key milestones"), h("div",{class:"msstrip"}, ms.map(([t,l]) => { const L = LEAF[t.i], cl = L && L.status==="Completed" ? "green" : L && L.late ? "red" : t.e<=addWork(D,10) && t.e>=D ? "amber" : "grey";
-    return h("div",{class:"ms ms-"+cl}, h("small",null, l), h("b",null, fmt(t.e)), h("span",{class:"meta"}, L && L.status==="Completed" ? "done" : t.e<D ? "late" : "in "+daysTxt(Math.max(0, wdiff(D, t.e))))); })));
-  if (c.workstreams) {
-    w.append(h("h2",null,"Progress by workstream"));
-    w.append(tbl(["Workstream","Status","Progress (line = plan)","Timeline"], PHASES.map(([id,name]) => { const win = phaseWin(id); if (!win) return null; const x = roll(win[2]), hh = health3(x), ld = leadOf(PHASE_TEAM[id]);
-      const st = x.n && x.done===x.n ? chip("Complete","green") : win[0]>D ? chip("Not started","grey") : chip(hh[0], hh[1]);
-      return h("tr",null, h("td",null, h("b",null,name), h("div",{class:"meta"}, x.done+" of "+x.n+" tasks done"+(c.leads && ld ? " · BBI lead: "+ld.name : ""))), h("td",null, st), h("td",{style:"min-width:180px"}, pbar(x.pct, win[0]>D ? null : x.exp, hh[1])), h("td",null, fmt(win[0])+" – "+fmt(win[1]))); })));
-  }
+  if (risks.length) w.append(h("h2",null,"Risks & issues"), tbl(["Severity","Risk or issue","Raised"], risks.map(i => h("tr",null,
+    h("td",null, chip(i.severity, i.severity==="High"?"red":i.severity==="Medium"?"amber":"grey")), h("td",null, h("b",null,i.shownTitle), i.shownDetail ? h("div",{class:"pre meta"}, i.shownDetail) : null), h("td",null, fmt(i.date))))));
+  if (ms.length) w.append(h("h2",null,"Milestones"), h("div",{class:"msstrip"}, ms.map(t => { const L = LEAF[t.i], cl = L && L.status==="Completed" ? "green" : L && L.late ? "red" : t.e<=addWork(D,10) && t.e>=D ? "amber" : "grey";
+    return h("div",{class:"ms ms-"+cl}, h("small",null, (KEY_MS.find(x => x[0]===t.i)||[])[1] || t.n), h("b",null, fmt(t.e)), h("span",{class:"meta"}, L && L.status==="Completed" ? "done" : t.e<D ? "late" : "in "+daysTxt(Math.max(0, wdiff(D, t.e))))); })));
+  if (ws.length) w.append(h("h2",null,"Progress by workstream"), tbl(["Workstream","Status","Progress (line = plan)","Timeline"], ws.map(([id,name]) => { const win = phaseWin(id); if (!win) return null; const x = roll(win[2]), hh = health3(x), ld = leadOf(PHASE_TEAM[id]);
+    const st = x.n && x.done===x.n ? chip("Complete","green") : win[0]>D ? chip("Not started","grey") : chip(hh[0], hh[1]);
+    return h("tr",null, h("td",null, h("b",null,name), h("div",{class:"meta"}, x.done+" of "+x.n+" tasks done"+(c.leads && ld ? " · BBI lead: "+ld.name : ""))), h("td",null, st), h("td",{style:"min-width:180px"}, pbar(x.pct, win[0]>D ? null : x.exp, hh[1])), h("td",null, fmt(win[0])+" – "+fmt(win[1]))); })));
   if (c.tickets) {
     w.append(h("div",{class:"row between",style:"margin-top:18px"}, h("h2",{style:"margin:0"},"Your tickets"), S.canWrite ? h("button",{class:"btn p",onclick:()=>newTicketDialog({toTeam:"PM"})},"Open a ticket") : null));
     w.append(myT.length ? ticketTable(myT) : h("div",{class:"empty"},"No open tickets from EBC. Use “Open a ticket” to ask BBI a question or raise a problem."));
   }
+  if (!c.status && !c.note && !needs.length && !toEbc.length && !risks.length && !ms.length && !ws.length && !c.tickets) w.append(h("div",{class:"empty"},"Nothing has been shared yet."));
+  return w;
+}
+/* Delivery manager's page: pick every item EBC sees */
+function viewEbcSetup() {
+  const D = S.day, c = clientCfg(), w = h("div"), can = S.canWrite;
+  const box = (on, lbl, hint, fn) => { const id = "eb-"+Math.random().toString(36).slice(2,8), x = h("input",{type:"checkbox", id, checked:!!on, disabled:!can, onchange:e => fn(e.target.checked)});
+    return h("div",{class:"row",style:"align-items:flex-start;margin:6px 0;flex-wrap:nowrap"}, x, h("label",{for:id,style:"margin:0;color:var(--ink)"}, lbl, hint ? h("span",{class:"meta",style:"display:block"}, hint) : null)); };
+  w.append(h("div",{class:"hero"}, h("div",null, h("h1",null,"What EBC sees"), h("p",{class:"sub",style:"margin:0"},"EBC contacts see only what you pick on this page. Nothing appears in their view unless you add it here.")),
+    h("div",{class:"row"}, h("button",{class:"btn",onclick:()=>enter({kind:"client", pid:(clientList()[0]||{}).id||null}, false)},"Preview as EBC"))));
+  /* 1. general */
+  const note = h("textarea",{id:"eb-note", value:c.note||"", placeholder:"Optional message at the top of the EBC view, e.g. this week's key point or a request.", disabled:!can});
+  w.append(h("div",{class:"card"}, h("h2",{style:"margin-top:0"},"General"),
+    box(c.status, h("b",null,"Overall status and progress"), "The on track / at risk / off track headline and the progress bar against the plan.", v => saveClient({status:v})),
+    box(c.tickets, h("b",null,"EBC can open and follow tickets"), "They see only tickets they opened and requests you send to EBC.", v => saveClient({tickets:v})),
+    field("Message to EBC", note), can ? h("div",{class:"row",style:"margin-top:6px"}, h("button",{class:"btn s p",onclick:async()=>{ if (await saveClient({note:note.value.trim()})) toast("Message saved."); }},"Save message")) : null));
+  /* 2. what we need from EBC */
+  const picked = new Set(c.needs.map(n => n.wbs).filter(Boolean));
+  const setNeeds = needs => saveClient({needs});
+  const editNeed = (j) => { const n = c.needs[j], t = n.wbs && EMAP[n.wbs];
+    const title = h("input",{id:"en-title", value:n.title||"", placeholder: t ? t.n : "What EBC needs to do", style:"width:100%"}), nt = h("textarea",{id:"en-note", value:n.note||"", placeholder:"Details EBC should see (optional)"});
+    const due = h("input",{id:"en-due", type:"date", value:n.due||""});
+    const m = modal("Edit the point EBC sees", h("div",null, t ? h("p",{class:"meta"},"From the plan: "+t.i+" "+t.n+" · due "+fmt(t.e)+". Leave the title blank to use the plan's wording.") : null, field("Title shown to EBC", title), t ? null : field("Needed by", due), field("Details", nt)),
+      h("button",{class:"btn p",onclick:async()=>{ const l = c.needs.map(x => ({...x})); l[j] = {...l[j], title:title.value.trim(), note:nt.value.trim(), ...(t ? {} : {due:due.value||null})}; if (!t && !l[j].title) { title.focus(); return; } if (await setNeeds(l)) { m.remove(); toast("Saved."); } }},"Save")); };
+  const needCard = h("div",{class:"card",style:"margin-top:14px"}, h("h2",{style:"margin-top:0"},"What we need from EBC"),
+    c.needs.length ? tbl(["Shown to EBC","Needed by","Status",""], c.needs.map((n,j) => { const x = needRow(n, D); return h("tr",{class:x.late?"bad":null},
+      h("td",null, h("b",null, x.title || "(removed from the plan)"), x.ref ? h("span",{class:"meta"}," · "+x.ref) : h("span",{class:"meta"}," · your own point"), x.note ? h("div",{class:"pre meta"}, x.note) : null),
+      h("td",null, x.due ? fmt(x.due) : "—"), h("td",null, x.st),
+      h("td",null, can ? h("div",{class:"row"}, h("button",{class:"btn s",onclick:()=>editNeed(j)},"Edit"), !n.wbs ? h("button",{class:"btn s",onclick:()=>setNeeds(c.needs.map((y,k) => k===j ? {...y, done:!y.done} : y))}, n.done ? "Reopen" : "Mark done") : null,
+        h("button",{class:"btn s no",onclick:()=>setNeeds(c.needs.filter((y,k) => k!==j))},"Remove")) : null)); }), false) : h("p",{class:"meta"},"Nothing picked yet: EBC sees no “What we need from EBC” section."));
+  if (can) {
+    const own = h("input",{id:"eb-own", placeholder:"Add your own point, e.g. Name the UAT testers for the Dev go-live", style:"flex:1;min-width:220px"}), ownDue = h("input",{id:"eb-own-due", type:"date", "aria-label":"Needed by"});
+    needCard.append(h("div",{class:"row",style:"margin-top:10px"}, own, ownDue, h("button",{class:"btn s p",onclick:async()=>{ if (!own.value.trim()) { own.focus(); return; } await setNeeds([...c.needs, {id:"n"+Date.now().toString(36), title:own.value.trim(), due:ownDue.value||null}]); }},"Add point")));
+    const f = S.ebf = S.ebf || {show:"soon", shared:false};
+    const cand = leaves().filter(t => (f.shared ? /EBC/.test(t.o||"") : t.o==="EBC") && !picked.has(t.i) && LEAF[t.i] && LEAF[t.i].status!=="Completed")
+      .filter(t => f.show==="all" || (f.show==="late" ? t.e<D : t.s<=addDays(D,30))).sort((a,b) => a.e<b.e?-1:1);
+    needCard.append(h("h3",{style:"margin-top:16px"},"Add from the plan"),
+      h("div",{class:"row",style:"margin-bottom:8px"}, seg("Show", [["late","Late"],["soon","Late or in the next 30 days"],["all","All open"]], f.show, v => { f.show = v; render(); }),
+        box(f.shared, "Include tasks shared by BBI & EBC", null, v => { f.shared = v; render(); })),
+      cand.length ? tbl(["Plan task","Owner","Dates",""], cand.slice(0,60).map(t => h("tr",{class:t.e<D?"bad":null}, h("td",null, h("span",{class:"meta"}, t.i+" "), t.n), h("td",null, t.o), h("td",null, fmt(t.s)+" – "+fmt(t.e)+(t.e<D ? " · late" : "")),
+        h("td",null, h("button",{class:"btn s",onclick:()=>setNeeds([...c.needs, {id:"n"+Date.now().toString(36), wbs:t.i}])},"Show to EBC")))), false) : h("p",{class:"meta"},"No open plan task matches."));
+  }
+  w.append(needCard);
+  /* 3. risks */
+  const openIss = Object.values(S.issues).filter(i => i.state==="open").sort((a,b) => sevN(a.severity)-sevN(b.severity) || b.at-a.at);
+  const wordDialog = i => { const s = c.risks[i.id] || {}, t = h("input",{id:"rw-t", value:s.text||"", placeholder:i.title, style:"width:100%"}), d = h("textarea",{id:"rw-d", value:s.detail!=null ? s.detail : (i.detail||""), placeholder:"What EBC should read about it (impact, what is being done, what we need)"});
+    const m = modal("How EBC sees this risk", h("div",null, h("p",{class:"meta"},"Internal title: "+i.title), field("Title shown to EBC (blank = same as internal)", t), field("Details shown to EBC", d)),
+      h("button",{class:"btn p",onclick:async()=>{ if (await saveClient({risks:{...c.risks, [i.id]:{text:t.value.trim(), detail:d.value.trim()}}})) { m.remove(); toast("Saved."); } }},"Save")); };
+  w.append(h("div",{class:"card",style:"margin-top:14px"}, h("h2",{style:"margin-top:0"},"Risks & issues"), h("p",{class:"meta"},"Tick the ones EBC may see. You can reword each one for EBC; the internal text stays as it is."),
+    openIss.length ? tbl(["Show","Severity","Risk or issue","Team",""], openIss.map(i => h("tr",null,
+      h("td",null, h("input",{type:"checkbox", checked:!!c.risks[i.id], disabled:!can, "aria-label":"Show to EBC: "+i.title, onchange:()=>toggleRisk(i.id)})),
+      h("td",null, chip(i.severity, i.severity==="High"?"red":i.severity==="Medium"?"amber":"grey")),
+      h("td",null, h("b",null,i.title), c.risks[i.id] && (c.risks[i.id].text || c.risks[i.id].detail!=null) ? h("div",{class:"meta"},"EBC reads: "+((c.risks[i.id].text||"").trim() || i.title)) : null),
+      h("td",null, TEAM[i.team]||""), h("td",null, can && c.risks[i.id] ? h("button",{class:"btn s",onclick:()=>wordDialog(i)},"Wording for EBC") : null))), false) : h("p",{class:"meta"},"No open risks or issues.")));
+  /* 4. milestones and 5. workstreams */
+  const msAll = leaves().filter(t => t.d===0).sort((a,b) => a.e<b.e?-1:1), msSet = new Set(c.ms), wsSet = new Set(c.ws);
+  w.append(h("div",{class:"grid",style:"margin-top:14px"},
+    h("div",{class:"card"}, h("h2",{style:"margin-top:0"},"Milestones"), msAll.map(t => box(msSet.has(t.i), [h("b",null,t.n)], fmt(t.e)+" · "+t.i+(LEAF[t.i] ? " · "+LEAF[t.i].health[0] : ""), v => { const s = new Set(c.ms); v ? s.add(t.i) : s.delete(t.i); saveClient({ms:[...s]}); }))),
+    h("div",{class:"card"}, h("h2",{style:"margin-top:0"},"Progress by workstream"), PHASES.map(([id,name]) => box(wsSet.has(id), h("b",null,name), null, v => { const s = new Set(c.ws); v ? s.add(id) : s.delete(id); saveClient({ws:[...s]}); })),
+      h("hr"), box(c.leads, "Show BBI lead names on workstreams", null, v => saveClient({leads:v})))));
   return w;
 }
 function viewClientTickets() {
