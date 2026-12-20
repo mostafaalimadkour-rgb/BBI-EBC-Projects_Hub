@@ -272,9 +272,10 @@ td.fill.f-amb,td.fill.f-todo{color:#1F3A42}
 let WBS0 = JSON.parse(document.getElementById('wbs').textContent);
 const TEAMS = [["PLAT","Data platform setup"],["AI","AI"],["BI","BI"],["PM","Project management"]];
 const TEAM = Object.fromEntries(TEAMS);
-const TCOL = {PLAT:"#176CA1", AI:"#12547C", BI:"#2a8f30", PM:"#0F4567"};
-const LEVELS = [["lead","Team lead"],["senior","Senior"],["junior","Junior"],["dm","Delivery manager"]];
-const LEVEL = Object.fromEntries(LEVELS), LRANK = {dm:0, lead:1, senior:2, junior:3};
+const TCOL = {PLAT:"#176CA1", AI:"#12547C", BI:"#2a8f30", PM:"#0F4567", EBC:"#a4532a"};
+TEAM.EBC = "EBC";
+const LEVELS = [["lead","Team lead"],["senior","Senior"],["junior","Junior"],["dm","Delivery manager"],["client","EBC contact"]];
+const LEVEL = Object.fromEntries(LEVELS), LRANK = {dm:0, lead:1, senior:2, junior:3, client:4};
 const PHASES = [
   ["pm","Project management & mobilization",i=>/^[12](\.|$)/.test(i)],
   ["dev","Platform – Dev",i=>/^3\.1(\.|$)/.test(i)],
@@ -299,7 +300,7 @@ const TDUE = {urgent:0, high:1, normal:2, low:5};
 const CHECKN = Object.fromEntries(CHECK);
 const PRI = [["urgent","Urgent"],["high","High"],["normal","Normal"],["low","Low"]];
 const PRIN = Object.fromEntries(PRI), PRANK = {urgent:0,high:1,normal:2,low:3};
-const TABS = [["home","Home"],["project","Project summary"],["summary","Summary"],["mytasks","My tasks"],["teams","Teams"],["timeline","Timeline"],["plan","Plan (WBS)"],["workload","Workload"],["tickets","Tickets"],["reports","Reports"],["chat","Chat"],["approvals","Approvals"],["risks","Risks & issues"],["inbox","Inbox"],["people","People"],["setup","Setup"],["milestones","Milestones"]];
+const TABS = [["home","Home"],["project","Project summary"],["summary","Summary"],["mytasks","My tasks"],["teams","Teams"],["timeline","Timeline"],["plan","Plan (WBS)"],["workload","Workload"],["tickets","Tickets"],["reports","Reports"],["chat","Chat"],["approvals","Approvals"],["risks","Risks & issues"],["inbox","Inbox"],["people","People"],["setup","Setup"],["milestones","Milestones"],["client","Project status"],["pack","Status report pack"]];
 let START = WBS0.reduce((m,t)=>t.s&&t.s<m?t.s:m,"9999");
 const CAP = 8, DEF_DAY = 4;
 
@@ -334,7 +335,7 @@ const sprintOf = D => { const n = Math.floor((dayNo(D)-1)/10)+1, s = addWork(STA
 /* ---------- state ---------- */
 const S = { db:null, user:null, dl:null, ai:null, me:{id:null,name:"",avatarUrl:"",isOwner:false}, canWrite:true, admin:false, noDb:false,
   people:{}, claims:{}, logins:{}, work:{}, checkins:{}, comments:{}, changes:{}, decisions:{}, status:{}, reports:{}, issues:{}, chatT:{}, chatL:{}, tickets:{}, tmsgs:{}, names:{},
-  planDocs:{}, cfg:null, session:null, fails:0, lockUntil:0, mt:"today", tv:"cards", tlZoom:"weeks", tlGroup:"step", tlTeam:null, tlGaps:false, tk:{view:"mine", state:"open", team:""}, tpanel:null,
+  planDocs:{}, cfg:null, ccfg:null, session:null, fails:0, lockUntil:0, mt:"today", tv:"cards", tlZoom:"weeks", tlGroup:"step", tlTeam:null, tlGaps:false, tk:{view:"mine", state:"open", team:""}, tpanel:null,
   ready:false, slow:false, err:null, day:null, preStart:false, tab:null, entered:false, as:{kind:"dm"}, team:null, panel:null,
   tf:"today", pv:"list", pf:{phase:"",team:"",show:"all",q:""}, rf:{state:"open",team:""}, rk:"weekly", aiText:{}, wlTeam:null, ch:"team", chTo:[], chMine:false };
 let EFF = WBS0, EMAP = {}, LEAF = {};
@@ -389,7 +390,10 @@ async function resolveNames(ids) {
   for (const id of u) { const p = ps[id] || {}; const n = p.name || ""; if (!S.names[id] || S.names[id].n!==n) { S.names[id] = {n, g:!!p.guest}; ch = true; } }
   if (ch) schedule();
 }
-const peopleList = () => Object.entries(S.people).map(([id,p]) => ({id, ...p}));
+/* EBC (customer) contacts live in the same people list with level "client"; they are kept out of every internal list. */
+const peopleList = () => Object.entries(S.people).map(([id,p]) => ({id, ...p})).filter(p => p.level!=="client");
+const clientList = () => Object.entries(S.people).map(([id,p]) => ({id, ...p})).filter(p => p.level==="client").sort((a,b)=>a.name<b.name?-1:1);
+const poolOf = tm => tm==="EBC" ? clientList() : teamPeople(tm);
 const teamPeople = tm => peopleList().filter(p => p.team===tm && p.level!=="dm").sort((a,b)=>(LRANK[a.level]-LRANK[b.level]) || (a.name<b.name?-1:1));
 const leadOf = tm => peopleList().find(p => p.team===tm && p.level==="lead") || (tm==="PM" ? peopleList().find(p => p.level==="dm") : null);
 function sessionPerson() { const s = S.session; if (!s || !S.people[s.pid]) return null; return {id:s.pid, ...S.people[s.pid]}; }
@@ -415,13 +419,14 @@ function viewPerson() {
   if (!S.me.isOwner) return realPerson();
   if (S.as.kind==="person") return S.people[S.as.pid] ? {id:S.as.pid, ...S.people[S.as.pid]} : null;
   if (S.as.kind==="lead") return leadOf(S.as.team) || null;
+  if (S.as.kind==="client") { const c = S.as.pid && S.people[S.as.pid] ? {id:S.as.pid, ...S.people[S.as.pid]} : clientList()[0]; return c || null; }
   return realPerson();
 }
 function role() {
-  if (S.me.isOwner) { if (S.as.kind==="dm") return "dm"; if (S.as.kind==="lead") return "lead"; const p = viewPerson(); return p && p.level==="lead" ? "lead" : "member"; }
-  const p = realPerson(); if (!p) return "none"; return p.level==="lead" ? "lead" : "member";
+  if (S.me.isOwner) { if (S.as.kind==="dm") return "dm"; if (S.as.kind==="lead") return "lead"; if (S.as.kind==="client") return "client"; const p = viewPerson(); return p && p.level==="lead" ? "lead" : "member"; }
+  const p = realPerson(); if (!p) return "none"; return p.level==="client" ? "client" : p.level==="lead" ? "lead" : "member";
 }
-const myTeam = () => S.me.isOwner && S.as.kind==="lead" ? S.as.team : (viewPerson() || {}).team || null;
+const myTeam = () => S.me.isOwner && S.as.kind==="lead" ? S.as.team : S.me.isOwner && S.as.kind==="client" ? "EBC" : (viewPerson() || {}).team || null;
 const myPid = () => (viewPerson() || {}).id || null;
 const canLead = tm => S.canWrite && (role()==="dm" || (role()==="lead" && myTeam()===tm));
 const canWork = w => S.canWrite && (w.pid===myPid() || canLead(w.team));
@@ -552,12 +557,13 @@ const flush = () => { if (dirty) setTimeout(() => { if (!typing()) { dirty = fal
 main.addEventListener("focusout", flush); drawerEl.addEventListener("focusout", flush);
 
 function tabsFor(r) {
-  if (r==="dm") return ["home","project","mytasks","teams","timeline","plan","milestones","workload","tickets","reports","chat","approvals","risks","inbox","people","setup"];
+  if (r==="dm") return ["home","project","mytasks","teams","timeline","plan","milestones","workload","tickets","reports","pack","chat","approvals","risks","inbox","people","setup"];
   if (r==="lead") return ["mytasks","project","teams","timeline","plan","milestones","workload","tickets","reports","chat","approvals","risks","inbox","people"];
   if (r==="member") return ["summary","mytasks","project","milestones","tickets","chat","inbox"];
+  if (r==="client") return ["client", ...(clientCfg().tickets ? ["tickets","inbox"] : [])];
   return [];
 }
-const defTab = r => r==="dm" ? "home" : r==="lead" ? "teams" : "summary";
+const defTab = r => r==="dm" ? "home" : r==="lead" ? "teams" : r==="client" ? "client" : "summary";
 const curTab = () => { const r = role(), a = tabsFor(r); return a.includes(S.tab) ? S.tab : defTab(r); };
 const pendingCount = () => Object.keys(S.changes).filter(id => changeState(id)==="pending").length;
 const seenKey = k => "ebc-hub-seen-"+k+"-"+(S.me.id||"anon");
@@ -566,12 +572,12 @@ const markSeenNow = k => { try { localStorage.setItem(seenKey(k), String(Date.no
 function chatUnread() { const me = S.me.id; let n = 0;
   for (const [k,m] of [["team",S.chatT],["leads",S.chatL]]) { if (k==="leads" && !isLeadReal()) continue; const s = seenAt("chat-"+k); n += Object.values(m).filter(x => x.at>s && x.by!==me).length; } return n; }
 /* Navigation: six sections, each with its own sub-views. Inbox and Setup live in the header. */
-const SECTIONS = [["home","Home",["home","summary","mytasks"]],["plan","Plan",["project","plan","timeline","milestones"]],["team","Teams",["teams","people","workload"]],["control","Control",["risks","approvals","tickets"]],["reports","Reports",["reports"]],["chat","Chat",["chat"]]];
-const SUBL = {home:"Overview", summary:"My day", mytasks:"My tasks", project:"Overview", plan:"WBS", timeline:"Timeline", milestones:"Milestones", teams:"Teams", people:"People", workload:"Workload", risks:"Risks & issues", approvals:"Change requests", tickets:"Tickets", reports:"Reports", chat:"Chat"};
+const SECTIONS = [["client","Project status",["client"]],["home","Home",["home","summary","mytasks"]],["plan","Plan",["project","plan","timeline","milestones"]],["team","Teams",["teams","people","workload"]],["control","Control",["risks","approvals","tickets"]],["reports","Reports",["reports","pack"]],["chat","Chat",["chat"]]];
+const SUBL = {home:"Overview", summary:"My day", mytasks:"My tasks", project:"Overview", plan:"WBS", timeline:"Timeline", milestones:"Milestones", teams:"Teams", people:"People", workload:"Workload", risks:"Risks & issues", approvals:"Change requests", tickets:"Tickets", reports:"Reports", pack:"Status report pack", chat:"Chat"};
 const subLabel = (id, r) => id==="teams" && r==="lead" ? "My team" : SUBL[id] || id;
 const lastSub = {};
 const tabBadge = (id, r) => id==="approvals" && r==="dm" ? pendingCount() : id==="chat" ? chatUnread() : id==="tickets" ? ticketBadge() : 0;
-function sectionsFor(r) { const a = tabsFor(r); return SECTIONS.map(([k,l,v]) => [k, k==="home" && r!=="dm" ? "My work" : k==="team" && r==="lead" ? "My team" : l, v.filter(x => a.includes(x))]).filter(s => s[2].length); }
+function sectionsFor(r) { const a = tabsFor(r); return SECTIONS.map(([k,l,v]) => [k, k==="control" && r==="client" ? "Tickets" : k==="home" && r!=="dm" ? "My work" : k==="team" && r==="lead" ? "My team" : l, v.filter(x => a.includes(x))]).filter(s => s[2].length); }
 const sectionOf = (id, r) => sectionsFor(r).find(s => s[2].includes(id));
 function goHome() { closePanel(); if (S.me.isOwner) { S.entered = false; S.tab = null; location.hash = ""; render(); } else { location.hash = defTab(role()); } }
 function chromeTools(r) {
@@ -588,9 +594,9 @@ function drawChrome() {
       nav.append(h("button",{"aria-current":cs && cs[0]===k ? "page" : null, onclick:()=>{ location.hash = v.includes(lastSub[k]) ? lastSub[k] : v[0]; }}, l, n ? h("span",{class:"badge"}, n) : null)); }
   }
   const p = viewPerson();
-  const roleTxt = r==="dm" ? "Delivery manager" : r==="lead" ? "Team lead · "+(TEAM[myTeam()]||"") : r==="member" ? (p ? (p.title||LEVEL[p.level])+" · "+TEAM[p.team] : "Member") : "Pick your name";
+  const roleTxt = r==="dm" ? "Delivery manager" : r==="lead" ? "Team lead · "+(TEAM[myTeam()]||"") : r==="member" ? (p ? (p.title||LEVEL[p.level])+" · "+TEAM[p.team] : "Member") : r==="client" ? "EBC"+(p && p.title ? " · "+p.title : " customer") : "Pick your name";
   $("#me").replaceChildren(...chromeTools(r), S.me.avatarUrl ? h("img",{src:S.me.avatarUrl, alt:""}) : "",
-    h("div",null, (S.me.isOwner && S.as.kind!=="dm" ? "Viewing as "+(p ? p.name : TEAM[S.as.team]+" lead") : (p ? p.name : S.me.name || "You")), h("small",null, roleTxt)),
+    h("div",null, (S.me.isOwner && S.as.kind!=="dm" ? "Viewing as "+(p ? p.name : S.as.kind==="client" ? "EBC customer" : TEAM[S.as.team]+" lead") : (p ? p.name : S.me.name || "You")), h("small",null, roleTxt)),
     S.ready && S.entered ? (S.me.isOwner ? h("button",{class:"hbtn",onclick:()=>{ S.entered = false; closePanel(); render(); }},"Switch view") : h("button",{class:"hbtn",onclick:signOut},"Change person")) : "");
   $("#day").value = S.day;
 }
@@ -606,7 +612,8 @@ function render() {
   else if (S.slow && !S.ready) top.push(h("div",{class:"note warn"},"The shared data can't be reached yet. It will appear as soon as the connection answers."));
   if (!S.ready && !S.noDb) { main.replaceChildren(...top, h("h1",null,"EBC Project Hub"), h("p",{class:"sub"},"Loading the team's data…")); return; }
   if (!S.entered) { main.replaceChildren(...top, viewEntry()); drawerEl.replaceChildren(); return; }
-  if (S.ready && !S.me.id && role()!=="none") top.push(h("div",{class:"note warn"},"You're viewing without a BBI Claude account: you can look around, but your updates won't save. Open the hub in Claude with your BBI work account to post updates."));
+  if (S.ready && !S.me.id && role()==="client") top.push(h("div",{class:"note warn"},"You're viewing without a Claude account: you can read the project status, but tickets and replies won't save. Open the hub in Claude, signed in, to open tickets."));
+  else if (S.ready && !S.me.id && role()!=="none") top.push(h("div",{class:"note warn"},"You're viewing without a BBI Claude account: you can look around, but your updates won't save. Open the hub in Claude with your BBI work account to post updates."));
   else if (S.ready && !S.canWrite && role()!=="none") top.push(h("div",{class:"note"},"You can read the hub but not change it. Ask the delivery manager to share it with you as Contributor."));
   const smp = S.cfg && S.cfg.sample;
   if (smp && smp.asOf) top.push(h("div",{class:"note warn sample"}, h("b",null,"Sample data for testing. "),
@@ -614,9 +621,11 @@ function render() {
     role()==="dm" ? "Before the real start: Setup → Start fresh, then set the start date. " : "",
     S.day!==smp.asOf ? h("button",{class:"btn s",onclick:()=>setDay(smp.asOf)},"Show "+fmt(smp.asOf)) : null));
   if (S.preStart && S.day===START) top.push(h("div",{class:"note"},"The project plan starts on "+fmtLong(START)+". You're seeing day 1; use the date arrows to move."));
-  if (S.me.isOwner && S.as.kind!=="dm") top.push(h("div",{class:"note"},"You're previewing what "+(viewPerson() ? viewPerson().name : "this lead")+" sees. Changes you make here are saved as yours. ", h("button",{class:"btn s",onclick:()=>{ S.as = {kind:"dm"}; S.tab = null; render(); }},"Back to delivery manager")));
+  if (S.me.isOwner && S.as.kind==="client") top.push(h("div",{class:"note"},"You're previewing the EBC customer view"+(viewPerson() ? " as "+viewPerson().name : "")+". Only what you switch on in “Choose what EBC sees” appears here. ",
+    h("button",{class:"btn s",onclick:clientSettingsDialog},"Choose what EBC sees"), " ", h("button",{class:"btn s",onclick:()=>{ S.as = {kind:"dm"}; S.tab = null; render(); }},"Back to delivery manager")));
+  else if (S.me.isOwner && S.as.kind!=="dm") top.push(h("div",{class:"note"},"You're previewing what "+(viewPerson() ? viewPerson().name : "this lead")+" sees. Changes you make here are saved as yours. ", h("button",{class:"btn s",onclick:()=>{ S.as = {kind:"dm"}; S.tab = null; render(); }},"Back to delivery manager")));
   const tab = curTab();
-  const v = {home:viewHome, project:viewProject, setup:viewSetup, timeline:viewTimeline, summary:viewSummary, mytasks:viewMyTasks, teams:viewTeams, plan:viewPlan, workload:viewWorkload, tickets:viewTickets, reports:viewReports, chat:viewChat, approvals:viewApprovals, risks:viewRisks, inbox:viewInbox, people:viewPeople, milestones:viewMilestones}[tab];
+  const v = {client:viewClient, pack:viewPack, home:viewHome, project:viewProject, setup:viewSetup, timeline:viewTimeline, summary:viewSummary, mytasks:viewMyTasks, teams:viewTeams, plan:viewPlan, workload:viewWorkload, tickets:viewTickets, reports:viewReports, chat:viewChat, approvals:viewApprovals, risks:viewRisks, inbox:viewInbox, people:viewPeople, milestones:viewMilestones}[tab];
   const cs = sectionOf(tab, role()); if (cs) lastSub[cs[0]] = tab;
   const sub = cs && cs[2].length>1 ? h("nav",{class:"subnav","aria-label":cs[1]}, cs[2].map(id => { const n = tabBadge(id, role()); return h("button",{"aria-current":id===tab?"page":null, onclick:()=>{ location.hash = id; }}, subLabel(id, role()), n ? h("span",{class:"badge"}, n) : null); })) : null;
   main.replaceChildren(...top, ...(sub ? [sub] : []), v ? v() : h("div",{class:"empty"},"Nothing to show."));
@@ -640,10 +649,14 @@ function viewEntry() {
     w.append(h("h1",null,"Welcome to the EBC Project Hub"), h("p",{class:"sub"}, "You own the hub, so you enter with your Claude account. Everyone else opens the link and picks their name."));
     const tSel = sel("en-team", TEAMS.filter(t=>t[0]!=="PM").map(([k,n]) => [k, n+(leadOf(k) ? " – "+leadOf(k).name : "")]), "PLAT");
     const pSel = sel("en-person", peopleList().filter(p=>p.level!=="dm").sort((a,b)=>(a.team<b.team?-1:a.team>b.team?1:LRANK[a.level]-LRANK[b.level])).map(p => [p.id, p.name+" · "+(p.title||LEVEL[p.level])+" · "+TEAM[p.team]]), (peopleList().find(p=>p.level!=="dm"&&p.level!=="lead")||{}).id);
+    const cSel = sel("en-client", clientList().map(p => [p.id, p.name+(p.title ? " · "+p.title : "")]), (clientList()[0]||{}).id);
     w.append(h("h2",null,"Choose how you enter"), h("div",{class:"ecards"},
       h("div",{class:"ecard"}, h("h3",null,"Delivery manager"), h("p",{class:"meta"},"Every team's health, approvals, reports, people and both chats."), h("button",{class:"btn p",onclick:()=>enter({kind:"dm"}, rem.checked)},"Enter as delivery manager")),
       h("div",{class:"ecard"}, h("h3",null,"Team lead view"), h("p",{class:"meta"},"See exactly what a lead sees: the team board, assignments and their team's plan."), field("Team", tSel), h("div",{style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"lead", team:tSel.value}, false)},"Preview as lead"))),
-      h("div",{class:"ecard"}, h("h3",null,"Team member view"), h("p",{class:"meta"},"See one person's tasks and daily updates."), pSel.options.length ? [field("Person", pSel), h("div",{style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"person", pid:pSel.value}, false)},"Preview as member"))] : h("p",{class:"meta"},"Add people on the People tab first."))), remRow);
+      h("div",{class:"ecard"}, h("h3",null,"Team member view"), h("p",{class:"meta"},"See one person's tasks and daily updates."), pSel.options.length ? [field("Person", pSel), h("div",{style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"person", pid:pSel.value}, false)},"Preview as member"))] : h("p",{class:"meta"},"Add people on the People tab first.")),
+      h("div",{class:"ecard"}, h("h3",null,"EBC customer view"), h("p",{class:"meta"},"What EBC sees: project status, risks you share, what BBI needs from EBC, and their tickets. You choose what's shown."),
+        cSel.options.length ? field("EBC contact", cSel) : h("p",{class:"meta"},"No EBC contacts yet: add them on Teams → People."),
+        h("div",{class:"row",style:"margin-top:10px"}, h("button",{class:"btn",onclick:()=>enter({kind:"client", pid:cSel.value||null}, false)},"Preview as EBC"), h("button",{class:"btn",onclick:clientSettingsDialog},"Choose what EBC sees")))), remRow);
     return w;
   }
   return viewSignIn(w);
@@ -652,14 +665,14 @@ let signInBox = null;
 function viewSignIn(w) {
   w.append(h("h1",null,"Welcome to the EBC Project Hub"), h("p",{class:"sub"},"Pick your name to open your view: your tasks, tickets and team chat."));
   if (!S.me.id) w.append(h("div",{class:"note warn",style:"max-width:720px"},"You're not using a BBI Claude account, so you can look around but your updates won't save. To post updates, open the hub in Claude with your BBI work account."));
-  const all = peopleList().filter(p => p.level!=="dm");
+  const all = [...peopleList().filter(p => p.level!=="dm"), ...clientList()];
   if (!all.length) { w.append(h("div",{class:"empty"},"The delivery manager hasn't added the team yet.")); return w; }
   const keep = h("input",{type:"checkbox", id:"pk-keep", checked:true});
   const choose = pid => { const p = S.people[pid]; if (!p) return;
     saveSession({pid, at:Date.now(), exp: keep.checked ? Date.now() + 30*864e5 : 0}, keep.checked);
     if (S.me.id && S.canWrite && S.db) S.db.doc("claims/"+S.me.id).set({pid, at:Date.now(), login:true}).catch(() => {});
     S.entered = true; S.tab = null; location.hash = ""; render(); toast("Welcome, "+p.name+"."); };
-  w.append(h("div",{class:"grid"}, TEAMS.filter(([tm]) => all.some(p => p.team===tm)).map(([tm,name]) => {
+  w.append(h("div",{class:"grid"}, [...TEAMS, ["EBC","EBC (customer)"]].filter(([tm]) => all.some(p => p.team===tm)).map(([tm,name]) => {
     const ms = all.filter(p => p.team===tm).sort((x,y) => LRANK[x.level]-LRANK[y.level] || (x.name<y.name?-1:1));
     return h("div",{class:"card"}, h("h3",{style:"margin:0 0 6px;font-size:19px"}, name),
       ms.map(p => h("button",{class:"pickrow", onclick:()=>choose(p.id)}, avatar(p.id),
@@ -1194,7 +1207,8 @@ function issueTable(list, actions) {
     h("td",null, i.work && S.work[i.work] ? h("button",{class:"btn link",onclick:()=>openPanel(i.work)}, i.title) : h("b",null,i.title), i.detail ? h("div",{class:"pre meta"}, i.detail) : null),
     h("td",null, TEAM[i.team]||""), h("td",null, i.pid ? pname(i.pid) : uname(i.raisedBy), h("div",{class:"meta"}, fmt(i.date))),
     h("td",null, chip(i.state==="open"?"Open":"Closed", i.state==="open"?"amber":"green")),
-    h("td",null, actions && canLead(i.team) ? h("button",{class:"btn s",onclick:()=>patch("issues/"+i.id, i.state==="open" ? {state:"closed", closedAt:Date.now(), closedBy:S.me.id} : {state:"open"})}, i.state==="open" ? "Close" : "Reopen") : null))));
+    h("td",null, actions && canLead(i.team) ? h("button",{class:"btn s",onclick:()=>patch("issues/"+i.id, i.state==="open" ? {state:"closed", closedAt:Date.now(), closedBy:S.me.id} : {state:"open"})}, i.state==="open" ? "Close" : "Reopen") : null,
+      actions && role()==="dm" && S.canWrite && clientCfg().risks==="picked" ? h("button",{class:"btn s"+(i.client?" ok":""), style:"margin-top:4px", title:"Show this one in the EBC customer view", onclick:()=>patch("issues/"+i.id, {client:!i.client})}, i.client ? "✓ Shown to EBC" : "Show to EBC") : null))));
 }
 function viewRisks() {
   const w = h("div"), f = S.rf, all = Object.values(S.issues), open = all.filter(i => i.state==="open");
@@ -1227,7 +1241,7 @@ function inboxItems() {
   for (const m of Object.values(S.tmsgs)) { const t = S.tickets[m.ticket]; if (!t || m.by===me) continue;
     if ((mp && (t.fromPid===mp || t.assignee===mp)) || t.createdBy===me) out.push({at:m.at, who:m.by, pid:m.pid, txt:(m.kind==="status" ? "updated ticket " : "replied on ticket ")+tNo(t)+": "+m.text.slice(0,140), ticket:t.id}); }
   for (const i of Object.values(S.issues)) if (i.raisedBy!==me && i.state==="open" && !i.work && (r==="dm" || (r==="lead" && i.team===tm))) out.push({at:i.at, who:i.raisedBy, txt:"raised a "+i.severity.toLowerCase()+" "+(i.severity==="High"?"issue":"risk")+": "+i.title, tab:"risks"});
-  return out.filter(x => x.at).sort((a,b)=>b.at-a.at).slice(0,60);
+  return out.filter(x => x.at && (r!=="client" || (x.ticket && S.tickets[x.ticket] && isEbcT(S.tickets[x.ticket])))).sort((a,b)=>b.at-a.at).slice(0,60);
 }
 function viewInbox() {
   const w = h("div"), items = inboxItems(), seen = seenAt("inbox");
@@ -1239,9 +1253,17 @@ function viewInbox() {
 }
 
 /* ---------- People (team structure) ---------- */
+function clientDialog(p) {
+  const name = h("input",{id:"pc-name", value:p ? p.name : "", placeholder:"Full name", style:"width:100%"}), title = h("input",{id:"pc-title", value:p ? p.title||"" : "", placeholder:"e.g. IT project manager", style:"width:100%"});
+  const m = modal(p ? "Edit EBC contact" : "Add an EBC contact", h("div",null, h("p",{class:"meta"},"EBC contacts pick their name when they open the hub and see only the customer view. To open tickets they need the hub shared with them as Contributor."), field("Name", name), field("Role at EBC", title)),
+    h("button",{class:"btn p",onclick:async()=>{ if (!name.value.trim()) { name.focus(); return; }
+      const id = p ? p.id : "c-"+newId("people").slice(0,10).toLowerCase(), doc = {name:name.value.trim(), team:"EBC", level:"client", title:title.value.trim(), userId: p ? p.userId||null : null, at: p ? p.at||Date.now() : Date.now()};
+      if (await put("people/"+id, doc)) { m.remove(); toast(p ? "Saved." : "Added."); } }}, p ? "Save" : "Add"));
+}
 function personDialog(p) {
+  if (p && p.level==="client") return clientDialog(p);
   const name = h("input",{id:"pp-name", value:p ? p.name : "", placeholder:"Full name", style:"width:100%"});
-  const team = sel("pp-team", TEAMS, p ? p.team : "PLAT"), lvl = sel("pp-level", LEVELS.filter(l=>l[0]!=="dm"), p ? p.level : "junior"), title = h("input",{id:"pp-title", value:p ? p.title||"" : "", placeholder:"e.g. Senior DevOps engineer", style:"width:100%"});
+  const team = sel("pp-team", TEAMS, p ? p.team : "PLAT"), lvl = sel("pp-level", LEVELS.filter(l=>l[0]!=="dm"&&l[0]!=="client"), p ? p.level : "junior"), title = h("input",{id:"pp-title", value:p ? p.title||"" : "", placeholder:"e.g. Senior DevOps engineer", style:"width:100%"});
   const code = h("input",{id:"pp-code", value:p ? p.code||"" : "", placeholder:"e.g. DM1734", style:"width:120px"}), days = h("input",{id:"pp-days", type:"number", min:"0", step:"1", value:p && p.days!=null ? String(p.days) : "", style:"width:110px"});
   const onsite = h("input",{id:"pp-onsite", type:"number", min:"0", max:"100", step:"5", value:p && p.onsite!=null ? String(p.onsite) : "", style:"width:100px"}), focus = h("textarea",{id:"pp-focus", value:p ? p.focus||"" : "", placeholder:"What this person covers, e.g. MinIO + Iceberg storage and security hardening"});
   const m = modal(p ? "Edit person" : "Add a person", h("div",null, field("Name", name), h("div",{class:"row"}, field("Team", team), field("Level", lvl)), field("Job title", title),
@@ -1267,6 +1289,14 @@ function viewPeople() {
         dm ? h("div",{class:"row",style:"margin-top:6px"}, h("button",{class:"btn s",onclick:()=>personDialog(p)},"Edit"),
           h("button",{class:"btn s no",onclick:()=>confirmBox("Remove "+p.name+"?", "Their work items stay, but show no owner name.", async()=>{ if (S.logins[p.id]) await del("logins/"+p.id); await del("people/"+p.id); })},"Remove")) : null))
       : h("p",{class:"meta"},"Nobody yet.")); })));
+  if (dm) { const cs = clientList();
+    w.append(h("div",{class:"card",style:"margin-top:14px"}, h("div",{class:"row between"}, h("h3",{style:"margin:0;font-size:19px"},"EBC contacts (customer)"),
+        h("div",{class:"row"}, h("button",{class:"btn s",onclick:clientSettingsDialog},"Choose what EBC sees"), h("button",{class:"btn s p",onclick:()=>clientDialog(null)},"Add an EBC contact"))),
+      h("p",{class:"meta"},"They see only the customer view: never the team chat, tasks, workload or internal tickets."),
+      cs.length ? cs.map(p => h("div",{class:"row",style:"padding:8px 0;border-top:1px solid var(--line);margin-top:8px"}, avatar(p.id),
+        h("div",{style:"flex:1"}, h("b",null,p.name), h("div",{class:"meta"}, [p.title, lastSignIn(p.id) ? "Last opened the hub "+stamp(lastSignIn(p.id)) : "Hasn't opened the hub yet"].filter(Boolean).join(" · "))),
+        h("button",{class:"btn s",onclick:()=>clientDialog(p)},"Edit"),
+        h("button",{class:"btn s no",onclick:()=>confirmBox("Remove "+p.name+"?", "Their tickets stay.", async()=>{ await del("people/"+p.id); })},"Remove"))) : h("p",{class:"meta"},"No EBC contacts yet."))); }
   return w;
 }
 
@@ -1666,9 +1696,10 @@ function viewSetup() {
 const ticketOpen = t => t.status!=="resolved" && t.status!=="closed";
 const tList = () => Object.values(S.tickets);
 const tNo = t => "#"+(t.no||"?");
-const tWho = t => t.toPid && S.people[t.toPid] ? pname(t.toPid)+" · "+TEAM[t.toTeam] : TEAM[t.toTeam]+" team";
+const tWho = t => t.toPid && S.people[t.toPid] ? pname(t.toPid)+" · "+TEAM[t.toTeam] : t.toTeam==="PM" && t.fromTeam==="EBC" ? "BBI delivery manager" : TEAM[t.toTeam]+" team";
 function tHealth(t, D=S.day) { if (!ticketOpen(t)) return [TSTAT[t.status],"green"]; if (t.due<D) return ["Overdue","red"]; if (t.due===D) return ["Due today","amber"]; return ["Due "+fmt(t.due),"grey"]; }
-function ticketVisible(t) { const r = role(); if (r==="dm" || r==="lead") return true; const me = myPid(), tm = myTeam(); return t.fromPid===me || t.toPid===me || t.assignee===me || t.toTeam===tm; }
+const isEbcT = t => t.fromTeam==="EBC" || t.toTeam==="EBC";
+function ticketVisible(t) { const r = role(); if (r==="dm" || r==="lead") return true; if (r==="client") return isEbcT(t); const me = myPid(), tm = myTeam(); return t.fromPid===me || t.toPid===me || t.assignee===me || t.toTeam===tm; }
 const canHandleT = t => S.canWrite && (role()==="dm" || myTeam()===t.toTeam || t.toPid===myPid() || t.assignee===myPid());
 const isOpenerT = t => S.canWrite && (t.fromPid===myPid() || t.createdBy===S.me.id || role()==="dm");
 const tStatChip = t => chip(TSTAT[t.status], t.status==="waiting" ? "amber" : ticketOpen(t) ? "blue" : "green");
@@ -1678,10 +1709,12 @@ function openTicket(id) { S.tpanel = id; S.panel = null; drawPanel(); }
 async function tLog(t, text, kind) { return put("tmsgs/"+newId("tmsgs"), {ticket:t.id, by:S.me.id, pid:myPid(), text, kind:kind||"msg", at:Date.now()}); }
 async function tSet(t, data, log) { if (!await patch("tickets/"+t.id, {...data, updatedAt:Date.now()})) return false; if (log) await tLog(t, log, "status"); return true; }
 function newTicketDialog(preset) {
-  const me = myPid(), myT = myTeam(), others = TEAMS.filter(([k]) => k!==myT);
-  const team = sel("t-team", TEAMS.map(([k,n]) => [k, n+(k===myT ? " (my team)" : "")]), preset.toTeam || (others[0]||TEAMS[0])[0]);
+  const me = myPid(), myT = myTeam(), cli = role()==="client", others = TEAMS.filter(([k]) => k!==myT);
+  const tOpts = cli ? [["PM","BBI delivery manager"], ...TEAMS.filter(([k]) => k!=="PM").map(([k,n]) => [k, "BBI – "+n+" team"])]
+    : [...TEAMS.map(([k,n]) => [k, n+(k===myT ? " (my team)" : "")]), ["EBC","EBC (customer)"]];
+  const team = sel("t-team", tOpts, preset.toTeam || (cli ? "PM" : (others[0]||TEAMS[0])[0]));
   const person = h("select",{id:"t-person"});
-  const fillP = () => { const v = person.value; person.replaceChildren(h("option",{value:""},"Anyone in the team – the lead picks the owner"), ...teamPeople(team.value).filter(x => x.id!==me).map(x => h("option",{value:x.id}, x.name+" · "+(x.title||LEVEL[x.level])))); if ([...person.options].some(o => o.value===v)) person.value = v; };
+  const fillP = () => { const v = person.value; person.replaceChildren(h("option",{value:""}, team.value==="EBC" ? "Any EBC contact" : "Anyone in the team – the lead picks the owner"), ...(cli ? [] : poolOf(team.value)).filter(x => x.id!==me).map(x => h("option",{value:x.id}, x.name+" · "+(x.title||LEVEL[x.level])))); if ([...person.options].some(o => o.value===v)) person.value = v; };
   fillP(); team.addEventListener("change", fillP);
   if (preset.toPid) { person.value = preset.toPid; }
   const type = sel("t-type", TTYPES, preset.type || "question"), pri = sel("t-pri", PRI, preset.priority || "normal");
@@ -1692,8 +1725,8 @@ function newTicketDialog(preset) {
   const dueOf = () => { const base = weekend(S.day) ? addWork(S.day,1) : S.day; return TDUE[pri.value] ? addWork(base, TDUE[pri.value]) : base; };
   const info = h("p",{class:"meta"}), sync = () => info.textContent = "Answer expected by "+fmtLong(dueOf())+". Urgent: same day · High: 1 working day · Normal: 2 · Low: 5.";
   pri.addEventListener("change", sync); sync();
-  const m = modal("Open a ticket", h("div",null, h("div",{class:"row"}, field("To team", team), field("To person (optional)", person)), h("div",{class:"row"}, field("Type", type), field("Priority", pri)), info,
-      field("Title", title), field("Details", det), field("Related task", rel)),
+  const m = modal("Open a ticket", h("div",null, h("div",{class:"row"}, field(cli ? "To" : "To team", team), cli ? null : field("To person (optional)", person)), h("div",{class:"row"}, field("Type", type), field("Priority", pri)), info,
+      field("Title", title), field("Details", det), cli ? null : field("Related task", rel)),
     h("button",{class:"btn p",onclick:async e => {
       if (!title.value.trim()) { title.focus(); toast("Give the ticket a short title."); return; }
       e.target.disabled = true;
@@ -1713,6 +1746,7 @@ function ticketTable(list) {
 }
 function viewTickets() {
   const r = role(), me = myPid(), tm = myTeam(), f = S.tk, w = h("div"), all = tList().filter(ticketVisible);
+  if (r==="client") return viewClientTickets();
   const views = r==="dm" ? [["all","All tickets"],["opened","Opened by me"]] : r==="lead" ? [["mine","For my team"],["opened","Opened by me"],["all","All teams"]] : [["mine","For me & my team"],["opened","Opened by me"]];
   if (!views.some(v => v[0]===f.view)) f.view = views[0][0];
   const forMine = t => t.toTeam===tm || t.toPid===me || t.assignee===me, byMe = t => t.fromPid===me || t.createdBy===S.me.id;
@@ -1751,7 +1785,7 @@ function drawTicketPanel() {
   }
   if (opener && t.status==="resolved") acts.append(h("button",{class:"btn s ok",onclick:()=>tSet(t, {status:"closed", closedAt:Date.now()}, "Closed by "+pname(me)+".")},"Close – it's solved"));
   if ((opener || handle) && !ticketOpen(t)) acts.append(h("button",{class:"btn s",onclick:()=>tSet(t, {status:"open", resolvedAt:null}, "Reopened by "+pname(me)+".")},"Reopen"));
-  const asg = lead && ticketOpen(t) ? (() => { const s0 = sel("t-asg", [["","Choose the owner"], ...teamPeople(t.toTeam).map(x => [x.id, x.name])], t.assignee||"");
+  const asg = lead && ticketOpen(t) ? (() => { const s0 = sel("t-asg", [["","Choose the owner"], ...poolOf(t.toTeam).map(x => [x.id, x.name])], t.assignee||"");
     return h("div",{class:"row",style:"margin-top:8px"}, s0, h("button",{class:"btn s",onclick:()=>{ if (s0.value && s0.value!==t.assignee) tSet(t, {assignee:s0.value, status: t.status==="open" ? "progress" : t.status}, "Assigned to "+pname(s0.value)+"."); }},"Assign")); })() : null;
   const box = h("textarea",{id:"tm-new", placeholder:"Write a reply"});
   const sec = h("section",{role:"dialog","aria-modal":"true","aria-label":"Ticket details"},
@@ -1764,7 +1798,7 @@ function drawTicketPanel() {
       h("dt",null,"Owner"), h("dd",null, t.assignee ? h("div",{class:"row"}, avatar(t.assignee), pname(t.assignee)) : chip("Not taken yet","amber")),
       h("dt",null,"Opened"), h("dd",null, fmt(t.date)+" · "+stamp(t.createdAt)),
       h("dt",null,"Answer by"), h("dd",null, fmtLong(t.due)),
-      w0 ? [h("dt",null,"Related task"), h("dd",null, w0.title+(w0.wbsId ? " ("+w0.wbsId+")" : ""))] : null),
+      w0 && role()!=="client" ? [h("dt",null,"Related task"), h("dd",null, w0.title+(w0.wbsId ? " ("+w0.wbsId+")" : ""))] : null),
     t.detail ? h("p",{class:"pre leadnote"}, t.detail) : null,
     t.resolution ? h("p",{class:"pre"}, h("b",null,"Answer: "), t.resolution) : null,
     acts, asg,
@@ -1777,6 +1811,93 @@ function drawTicketPanel() {
   const had = drawerEl.contains(document.activeElement);
   drawerEl.replaceChildren(wrap);
   if (!had) sec.querySelector("button").focus();
+}
+
+/* ---------- EBC customer view: the delivery manager chooses what EBC sees ---------- */
+const CLIENT_DEF = {status:true, workstreams:true, milestones:true, needs:true, needsDays:30, shared:false, risks:"picked", tickets:true, leads:false, note:""};
+const clientCfg = () => ({...CLIENT_DEF, ...(S.ccfg||{})});
+function clientSettingsDialog() {
+  const c = clientCfg(), cb = (id, on, lbl, hint) => { const x = h("input",{type:"checkbox", id, checked:!!on}); return [x, h("div",{class:"row",style:"align-items:flex-start;margin:6px 0"}, x, h("label",{for:id,style:"margin:0;color:var(--ink)"}, h("b",null,lbl), hint ? h("span",{class:"meta",style:"display:block"}, hint) : null))]; };
+  const [st, stR] = cb("cc-status", c.status, "Overall status and progress", "The on track / at risk / off track headline and the progress bar against the plan.");
+  const [ws, wsR] = cb("cc-ws", c.workstreams, "Progress by workstream", "One bar per delivery step (Dev, Prod, DR, use cases…).");
+  const [ld, ldR] = cb("cc-leads", c.leads, "Show BBI lead names on workstreams", null);
+  const [ms, msR] = cb("cc-ms", c.milestones, "Key milestones", "Kick-off, Dev live, go-lives, DR live and so on, with their dates.");
+  const [nd, ndR] = cb("cc-needs", c.needs, "What we need from EBC", "Plan tasks owned by EBC (approvals, access, environments, testers) that are late or due soon, plus tickets BBI sent to EBC.");
+  const [sh, shR] = cb("cc-shared", c.shared, "Also list tasks shared by BBI & EBC", "Off: only tasks EBC owns alone.");
+  const days = h("input",{id:"cc-days", type:"number", min:"5", max:"120", step:"5", value:String(c.needsDays), style:"width:90px"});
+  const rk = sel("cc-risks", [["none","Don't show risks"],["picked","Only the ones I mark “Show to EBC”"],["high","All open high-severity risks"],["all","All open risks & issues"]], c.risks);
+  const [tk, tkR] = cb("cc-tk", c.tickets, "EBC can open and follow tickets", "EBC sees only tickets they opened or that BBI sent to EBC, never internal team tickets.");
+  const note = h("textarea",{id:"cc-note", value:c.note||"", placeholder:"Optional message shown at the top of the EBC view, e.g. this week's key point or a request."});
+  const m = modal("Choose what EBC sees", h("div",null,
+      h("p",{class:"meta"},"These switches decide what EBC contacts see in their view. Your internal pages (team chat, tasks, workload, people, approvals, reports) are never shown to them."),
+      stR, wsR, h("div",{style:"margin-left:28px"}, ldR), msR, ndR, h("div",{style:"margin-left:28px"}, shR, field("Look ahead (calendar days)", days)),
+      field("Risks & issues", rk), tkR, field("Message to EBC", note)),
+    h("button",{class:"btn p",onclick:async()=>{
+      const v = {status:st.checked, workstreams:ws.checked, leads:ld.checked, milestones:ms.checked, needs:nd.checked, shared:sh.checked, needsDays:Math.max(5, Math.min(120, +days.value || 30)), risks:rk.value, tickets:tk.checked, note:note.value.trim(), at:Date.now(), by:S.me.id};
+      if (await put("config/customer", v)) { m.remove(); toast("Saved. The EBC view is updated."); } }},"Save"));
+}
+function clientRisks() { const mode = clientCfg().risks; if (mode==="none") return [];
+  return Object.values(S.issues).filter(i => i.state==="open" && (mode==="all" || (mode==="high" && i.severity==="High") || (mode==="picked" && i.client)))
+    .sort((a,b) => ({High:0,Medium:1,Low:2}[a.severity]-({High:0,Medium:1,Low:2}[b.severity])) || b.at-a.at); }
+function clientNeeds(D) {
+  const c = clientCfg(), until = addDays(D, c.needsDays);
+  const tasks = leaves().filter(t => (c.shared ? /EBC/.test(t.o||"") : t.o==="EBC") && t.s && t.s<=until && LEAF[t.i] && LEAF[t.i].status!=="Completed").sort((a,b) => a.e<b.e?-1:a.e>b.e?1:0);
+  const tks = tList().filter(t => t.toTeam==="EBC" && ticketOpen(t)).sort((a,b) => a.due<b.due?-1:1);
+  return {tasks, tks};
+}
+function needChip(t, D) { const L = LEAF[t.i]; if (t.e<D) return chip("Late","red"); if (t.s<=D) return chip(L && L.status==="In progress" ? "In progress" : "Due now", "amber"); return chip("From "+fmt(t.s),"grey"); }
+function viewClient() {
+  const D = S.day, c = clientCfg(), w = h("div"), impl = leaves().filter(implLeaf), r = roll(impl), hs = health3(r);
+  const ms = KEY_MS.map(([i,l]) => [EMAP[i], l]).filter(x => x[0]), prod = ms.find(x => x[0].i==="3.2.7.4"), end = ms.find(x => x[0].i==="1.11");
+  const risks = clientRisks(), nd = c.needs ? clientNeeds(D) : {tasks:[], tks:[]}, myT = tList().filter(t => t.fromTeam==="EBC" && ticketOpen(t));
+  w.append(h("div",{class:"hero"}, h("div",null, h("p",{class:"meta",style:"margin:0 0 4px"},"EBC Enterprise Data & Analytics Platform · delivered by BBI"),
+      h("h1",null, c.status ? "The project is "+hs[0].toLowerCase() : "Project status"),
+      h("p",{class:"sub",style:"margin:0"}, dayLine(D)+(prod ? " · Prod go-live "+fmt(prod[0].e) : "")+(end ? " · implementation complete "+fmt(end[0].e) : ""))),
+    c.status ? h("div",null, h("div",{class:"row between"}, h("span",{class:"meta"},"Implementation progress"), chip(hs[0], hs[1])), pbar(r.pct, r.exp, hs[1]), h("div",{class:"meta"}, r.pct+"% done · the plan expects "+r.exp+"% by this day")) : null));
+  if (c.note) w.append(h("div",{class:"note",style:"border-left:4px solid var(--navy)"}, h("b",null,"From the BBI delivery manager: "), h("span",{class:"pre"}, c.note)));
+  const k = (n,l,cl) => h("div",{class:"kpi"+(cl?" "+cl:"")}, h("b",null,n), h("span",null,l));
+  w.append(h("div",{class:"kpis"}, c.status ? k(r.pct+"%","implementation done") : null,
+    c.needs ? k(nd.tasks.filter(t => t.s<=D).length + nd.tks.length, "items needed from EBC now", nd.tasks.some(t => t.e<D) || nd.tks.some(t => tHealth(t)[1]==="red") ? "bad" : null) : null,
+    c.risks!=="none" ? k(risks.length, "open risks & issues shown", risks.some(i => i.severity==="High") ? "warnk" : null) : null,
+    c.tickets ? k(myT.length, "open tickets from EBC") : null));
+  if (c.needs) {
+    w.append(h("h2",null,"What we need from EBC"), h("p",{class:"meta",style:"margin-top:-4px"},"Plan tasks EBC "+(c.shared ? "owns or shares with BBI" : "owns")+" that are late, running, or start in the next "+c.needsDays+" days, and open requests BBI sent to EBC."));
+    if (nd.tks.length) w.append(tbl(["Request","Priority","Status","Answer by"], nd.tks.map(t => { const hh = tHealth(t); return h("tr",{class:hh[1]==="red"?"bad":null},
+      h("td",null, h("button",{class:"btn link",onclick:()=>openTicket(t.id)}, tNo(t)+" "+t.title), h("div",{class:"meta"}, (TTYPE[t.type]||"")+" · from "+pname(t.fromPid))),
+      h("td",null, h("span",{style:"white-space:nowrap"}, flag(t.priority), PRIN[t.priority||"normal"])), h("td",null, tStatChip(t)), h("td",null, chip(hh[0], hh[1]))); })));
+    w.append(nd.tasks.length ? tbl(["ID","What EBC needs to do","Owner","Dates","Status"], nd.tasks.map(t => h("tr",{class:t.e<D?"bad":null},
+      h("td",{class:"meta"}, t.i), h("td",null, h("b",null, t.n)), h("td",null, t.o), h("td",null, fmt(t.s)+" – "+fmt(t.e)), h("td",null, needChip(t, D)))))
+      : h("div",{class:"empty"},"Nothing needed from EBC in the next "+c.needsDays+" days."));
+  }
+  if (c.risks!=="none") {
+    w.append(h("h2",null,"Risks & issues"));
+    w.append(risks.length ? tbl(["Severity","Risk or issue","Area","Raised"], risks.map(i => h("tr",null,
+      h("td",null, chip(i.severity, i.severity==="High"?"red":i.severity==="Medium"?"amber":"grey")),
+      h("td",null, h("b",null,i.title), i.detail ? h("div",{class:"pre meta"}, i.detail) : null), h("td",null, TEAM[i.team]||""), h("td",null, fmt(i.date)))))
+      : h("div",{class:"empty"},"No open risks or issues to show."));
+  }
+  if (c.milestones) w.append(h("h2",null,"Key milestones"), h("div",{class:"msstrip"}, ms.map(([t,l]) => { const L = LEAF[t.i], cl = L && L.status==="Completed" ? "green" : L && L.late ? "red" : t.e<=addWork(D,10) && t.e>=D ? "amber" : "grey";
+    return h("div",{class:"ms ms-"+cl}, h("small",null, l), h("b",null, fmt(t.e)), h("span",{class:"meta"}, L && L.status==="Completed" ? "done" : t.e<D ? "late" : "in "+daysTxt(Math.max(0, wdiff(D, t.e))))); })));
+  if (c.workstreams) {
+    w.append(h("h2",null,"Progress by workstream"));
+    w.append(tbl(["Workstream","Status","Progress (line = plan)","Timeline"], PHASES.map(([id,name]) => { const win = phaseWin(id); if (!win) return null; const x = roll(win[2]), hh = health3(x), ld = leadOf(PHASE_TEAM[id]);
+      const st = x.n && x.done===x.n ? chip("Complete","green") : win[0]>D ? chip("Not started","grey") : chip(hh[0], hh[1]);
+      return h("tr",null, h("td",null, h("b",null,name), h("div",{class:"meta"}, x.done+" of "+x.n+" tasks done"+(c.leads && ld ? " · BBI lead: "+ld.name : ""))), h("td",null, st), h("td",{style:"min-width:180px"}, pbar(x.pct, win[0]>D ? null : x.exp, hh[1])), h("td",null, fmt(win[0])+" – "+fmt(win[1]))); })));
+  }
+  if (c.tickets) {
+    w.append(h("div",{class:"row between",style:"margin-top:18px"}, h("h2",{style:"margin:0"},"Your tickets"), S.canWrite ? h("button",{class:"btn p",onclick:()=>newTicketDialog({toTeam:"PM"})},"Open a ticket") : null));
+    w.append(myT.length ? ticketTable(myT) : h("div",{class:"empty"},"No open tickets from EBC. Use “Open a ticket” to ask BBI a question or raise a problem."));
+  }
+  return w;
+}
+function viewClientTickets() {
+  const f = S.tk, w = h("div"), all = tList().filter(isEbcT);
+  w.append(h("div",{class:"hero"}, h("div",null, h("h1",null,"Tickets between EBC and BBI"), h("p",{class:"sub",style:"margin:0"},"Ask BBI a question, raise a problem or request access. Requests BBI sends to EBC appear here too. Every ticket gets an owner and an answer date.")),
+    S.canWrite ? h("div",{class:"row"}, h("button",{class:"btn p",onclick:()=>newTicketDialog({toTeam:"PM"})},"Open a ticket")) : h("span",null,"")));
+  w.append(h("div",{class:"row",style:"margin:6px 0 12px"}, seg("Status", [["open","Open"],["closed","Resolved & closed"],["all","All"]], f.state, v => { f.state = v; render(); })));
+  const list = all.filter(t => f.state==="all" || (f.state==="open" ? ticketOpen(t) : !ticketOpen(t))).sort((a,b) => (ticketOpen(b)-ticketOpen(a)) || (b.createdAt-a.createdAt));
+  w.append(list.length ? ticketTable(list) : h("div",{class:"empty"},"No tickets here."));
+  return w;
 }
 
 /* ---------- Reports ---------- */
@@ -1876,6 +1997,135 @@ function viewReports() {
   return w;
 }
 
+/* ---------- Status report pack (delivery manager only): the weekly / monthly deck, filled from the hub ---------- */
+const PAY = {"3.1.7.2":"Per contract","4.1.13.4":"15%","4.2.12.4":"15%","3.2.7.4":"31%","3.3.7.2":"5%"};
+const DIMS = [["schedule","Schedule"],["scope","Scope"],["quality","Quality"],["resources","Resources"],["risks","Risks & issues"],["ebc","EBC dependencies"]];
+const RAGN = ["Green","Amber","Red"], ragRank = x => RAGN.indexOf(x), worst = l => l.reduce((m,x) => ragRank(x)>ragRank(m) ? x : m, "Green");
+const h3rag = x => x==="Off track" ? "Red" : x==="At risk" ? "Amber" : "Green";
+const rcfg = () => S.rcfg || {};
+const sevN = s => ({High:0,Medium:1,Low:2}[s] ?? 3);
+const issOpenAt = (i, D) => msDay(i.at||0)<=D && (i.state==="open" || (i.closedAt && msDay(i.closedAt)>D));
+const ebcLeaves = () => leaves().filter(t => t.o==="EBC");
+/* status of the six dimensions on day D (RAG thresholds from the report's appendix) */
+function dimsAt(D) {
+  buildLeaf(D);
+  const impl = leaves().filter(implLeaf), r = roll(impl), hs = health3(r);
+  const keyIds = [...new Set([...KEY_MS.map(x=>x[0]), ...Object.keys(PAY)])], keyL = keyIds.map(i => EMAP[i]).filter(t => t && LEAF[t.i]);
+  const lateK = keyL.filter(t => LEAF[t.i].late), maxLate = lateK.reduce((m,t) => Math.max(m, workDays(t.e, D)), 0), payLate = lateK.some(t => PAY[t.i]);
+  const sched = payLate || maxLate>10 ? "Red" : maxLate>5 ? "Amber" : h3rag(hs[0]);
+  const pend = Object.entries(S.changes).filter(([id,c]) => msDay(c.at||0)<=D && (!decisionOf(id) || msDay(decisionOf(id).at)>D)).length;
+  const iss = Object.values(S.issues).filter(i => issOpenAt(i, D)), high = iss.filter(i => i.severity==="High").length;
+  const eL = ebcLeaves().filter(t => LEAF[t.i] && LEAF[t.i].late), eMax = eL.reduce((m,t) => Math.max(m, workDays(t.e, D)), 0);
+  const out = {
+    schedule:[sched, r.pct+"% done vs plan "+r.exp+"% ("+hs[0].toLowerCase()+(r.red ? ", "+r.red+" plan tasks late or with a problem" : "")+")"+(lateK.length ? "; "+lateK.length+" key milestone"+(lateK.length>1?"s":"")+" late (up to "+daysTxt(maxLate)+")" : "; key milestones on plan")],
+    scope:[pend ? "Amber" : "Green", pend ? pend+" change request"+(pend>1?"s":"")+" waiting for a decision" : "No change request waiting"],
+    quality:["Green", "No defect tracking in the hub – set by the delivery manager"],
+    resources:[r.noOwner>2 ? "Red" : r.noOwner ? "Amber" : "Green", r.noOwner ? r.noOwner+" active plan task"+(r.noOwner>1?"s":"")+" without an owner" : "Every active plan task has an owner"],
+    risks:[high>=3 ? "Red" : high ? "Amber" : "Green", iss.length+" open ("+high+" high)"],
+    ebc:[eMax>5 ? "Red" : eL.length ? "Amber" : "Green", eL.length ? eL.length+" EBC input"+(eL.length>1?"s":"")+" late (up to "+daysTxt(eMax)+")" : "EBC inputs on time"]};
+  return {dims:out, r, hs};
+}
+function buildPack(kind) {
+  const p = period(kind), D = p.e<S.day ? p.e : S.day, prevD = addDays(p.s, -1), C = rcfg(), M = C[kind] || {}, mon = kind==="monthly";
+  const prev = prevD>=START ? dimsAt(prevD) : null, cur = dimsAt(D);                      /* leaves LEAF built for D */
+  const ls = leaves(), impl = ls.filter(implLeaf), r = cur.r;
+  const dims = {}; for (const [k] of DIMS) { const o = (M.dims||{})[k] || {}; dims[k] = [o.rag || cur.dims[k][0], o.comment || cur.dims[k][1], prev ? prev.dims[k][0] : "—"]; }
+  const overall = M.overall || worst(DIMS.map(([k]) => dims[k][0])), prevOverall = prev ? worst(DIMS.map(([k]) => prev.dims[k][0])) : null;
+  const trend = (a,b) => !b || b==="—" ? "—" : ragRank(a)<ragRank(b) ? "↑" : ragRank(a)>ragRank(b) ? "↓" : "→";
+  const R = {kind:"pack-"+kind, p, rag:overall, title: mon ? "Monthly status report – Steering Committee" : "Weekly status report", sections:[], ui:{overall, prevOverall, r, dims, D}};
+  const add = (h2, items, band) => R.sections.push({h:h2, items, band});
+  const keyMs = [...new Set([...KEY_MS.map(x=>x[0]), ...Object.keys(PAY)])].map(i => EMAP[i]).filter(Boolean).sort((a,b) => a.e<b.e?-1:1);
+  const msDone = keyMs.filter(t => LEAF[t.i] && LEAF[t.i].status==="Completed").length;
+  const issues = Object.values(S.issues), openIss = issues.filter(i => issOpenAt(i, D)).sort((a,b) => sevN(a.severity)-sevN(b.severity) || a.at-b.at);
+  const rid = i => "R-"+String(issues.slice().sort((a,b)=>a.at-b.at).indexOf(i)+1).padStart(2,"0");
+  const pend = Object.entries(S.changes).filter(([id]) => changeState(id)==="pending").map(([id,c]) => ({id,...c}));
+  const decs = (C.decisions||[]).filter(d => d.state!=="closed");
+  const nextS = addDays(p.e,1), nextE = mon ? addDays(p.e, 31) : addDays(p.e, 7);
+  const doneW = okWorks().filter(w => w.state==="done" && inP(w.doneAt, {s:p.s, e:D}));
+  const byTeam = (list, f) => TEAMS.map(([tm,n]) => [n, list.filter(x => f(x)===tm)]).filter(x => x[1].length);
+  const ebcIn = ebcLeaves().filter(t => t.s && t.s<=nextE && (LEAF[t.i].status!=="Completed" || (t.e>=p.s && t.e<=p.e))).sort((a,b) => a.e<b.e?-1:1);
+  const impactOf = t => { const n = ls.find(x => x.i!==t.i && (x.p||"").split(/[;,]/).some(y => y.trim().split(/\s/)[0]===t.i)); return n ? n.n+" ("+fmt(n.s)+")" : "—"; };
+  const ebcStatus = t => { const L = LEAF[t.i]; return L.status==="Completed" ? "Done" : L.late ? "Late – "+daysTxt(workDays(t.e, D)) : t.s<=D ? "Watch" : "On time"; };
+  const dimTable = {table:{head:["Dimension", prev ? "Last "+(mon?"month":"week") : "Before", mon ? "This month" : "This week", "Trend", "Comment"], rows:DIMS.map(([k,n]) => [n, dims[k][2], dims[k][0], trend(dims[k][0], dims[k][2]), dims[k][1]])}};
+  const wsRows = PHASES.map(([id,name]) => { const win = phaseWin(id); if (!win) return null; const x = roll(win[2]), hh = health3(x), ld = leadOf(PHASE_TEAM[id]);
+    const st = x.n && x.done===x.n ? "Complete" : win[0]>D ? "Not started" : h3rag(hh[0]);
+    const nm = win[2].filter(t => t.d===0 && LEAF[t.i].status!=="Completed").sort((a,b)=>a.e<b.e?-1:1)[0] || win[2].filter(t => LEAF[t.i].status!=="Completed").sort((a,b)=>a.e<b.e?-1:1)[0];
+    const wk = doneW.filter(w => w.wbsId && phaseOf(WBS_ALIAS[w.wbsId]||w.wbsId)===id).map(w => w.title);
+    return [name, ld ? ld.name : "—", st, x.pct+"% / "+x.exp+"%", wk.length ? wk.slice(0,3).join("; ")+(wk.length>3?" (+"+(wk.length-3)+")":"") : "—", nm ? nm.n+" – "+fmt(nm.e)+(nm.e<D ? " (late)" : "") : "—"]; }).filter(Boolean);
+  const ebcTable = ebcIn.length ? {table:{head:["EBC input","ID","Needed by","Status","Impact if late"], rows:ebcIn.map(t => [t.n, t.i, fmt(t.e), ebcStatus(t), impactOf(t)])}} : {p:"No EBC input is due in this period or the next one."};
+  const issTable = {table:{head:["ID","Issue or risk","Severity","Area","Raised","Status"], rows:issues.filter(i => i.state==="open" || (i.closedAt && inP(i.closedAt, p))).sort((a,b) => (a.state==="open"?0:1)-(b.state==="open"?0:1) || sevN(a.severity)-sevN(b.severity)).map(i => [rid(i), i.title+(i.detail ? " – "+i.detail : ""), i.state==="open" ? i.severity : "Closed", TEAM[i.team]||"", fmt(i.date), i.state==="open" ? "Open · "+daysTxt(Math.max(0, wdiff(i.date, D)))+" old" : "Closed "+fmt(msDay(i.closedAt))])}};
+  const decItems = [...decs.map(d => ({p:[d.id+" · "+d.title+(d.by ? " – needed by "+fmt(d.by) : ""), d.options ? "Options: "+d.options : "", d.rec ? "BBI recommendation: "+d.rec : "", d.ifnot ? "If not decided: "+d.ifnot : "", d.owner ? "Decision owner: "+d.owner : "", d.risk ? "Linked risk: "+d.risk : ""].filter(Boolean).join("\n")})),
+    ...(pend.length ? [{ul:pend.map(c => "Change request: "+describe(c)+(c.reason?" – reason: "+c.reason:""))}] : [])];
+  if (mon) {
+    R.auto = [M.keyMsg || ("Implementation is "+r.pct+"% complete against "+r.exp+"% planned; overall "+overall.toLowerCase()+"."), msDone+" of "+keyMs.length+" key milestones achieved · "+pend.length+" change requests waiting · "+openIss.filter(i=>i.severity==="High").length+" high risks · "+(decs.length+pend.length)+" decisions needed."];
+    add("A1 · Executive dashboard", [{p:"Overall status: "+(prevOverall ? prevOverall+" → " : "")+overall+" · "+r.pct+"% complete · plan "+r.exp+"%"}, dimTable,
+      {table:{head:["Milestones achieved","Change requests","High risks","Decisions needed"], rows:[[msDone+" / "+keyMs.length, String(pend.length), String(openIss.filter(i=>i.severity==="High").length), String(decs.length+pend.length)]]}}], "Section A – for the Steering Committee");
+    add("A2 · Milestones & payment plan", [{table:{head:["Milestone","ID","Share","Forecast","Status","Invoice"], rows:keyMs.map(t => [t.n, t.i, PAY[t.i]||"—", fmt(t.e), LEAF[t.i].health[0], PAY[t.i] ? (LEAF[t.i].status==="Completed" ? "Due" : "Not due") : "—"])}}]);
+    add("A3 · Results & outlook", [{p:"Delivered this month"}, {ul:doneW.map(w => w.title+(w.wbsId ? " ("+w.wbsId+")" : "")+" – "+pname(w.pid))},
+      {p:"Milestones next month"}, {ul:ls.filter(t => t.d===0 && t.e>=nextS && t.e<=nextE).map(t => fmt(t.e)+" – "+t.n+(PAY[t.i] ? " (payment "+PAY[t.i]+")" : ""))},
+      {p:"What we need from EBC"}, {ul:ebcIn.filter(t => LEAF[t.i].status!=="Completed").map(t => fmt(t.e)+" – "+t.n+(LEAF[t.i].late ? " (late)" : ""))}]);
+    add("A4 · Top risks", openIss.length ? [{table:{head:["ID","Risk or issue","Severity","Area","Raised"], rows:openIss.slice(0,6).map(i => [rid(i), i.title+(i.detail?" – "+i.detail:""), i.severity, TEAM[i.team]||"", fmt(i.date)])}}, {p:openIss.length+" open · "+openIss.filter(i=>i.severity==="High").length+" high · closed this month: "+(issues.filter(i => i.closedAt && inP(i.closedAt,p)).map(i => rid(i)+" "+i.title).join("; ") || "none")}] : [{p:"No open risks or issues."}]);
+    add("A5 · Steering Committee decisions", decItems.length ? decItems : [{p:"No decision is needed this month."}]);
+  } else {
+    R.auto = [M.headline || ("Implementation is "+r.pct+"% complete against "+r.exp+"% planned; overall "+overall.toLowerCase()+"."), ...DIMS.map(([k,n]) => n+" "+dims[k][0]+" – "+dims[k][1])];
+    add("B1 · Weekly executive summary", [{p:"Overall status: "+overall+(prevOverall ? " ("+(trend(overall, prevOverall)==="→" ? "stable" : trend(overall, prevOverall)==="↑" ? "better" : "worse")+" vs last week)" : "")+" · "+r.pct+"% complete · plan "+r.exp+"%"}, dimTable,
+      {p:"Decisions needed from EBC"}, {ul:[...decs.map(d => d.title+(d.by ? " – by "+fmt(d.by) : "")), ...ebcIn.filter(t => LEAF[t.i].late).map(t => t.n+" – was due "+fmt(t.e))]}], "Section B – for leads and delivery managers");
+  }
+  add((mon?"B1":"B2")+" · Workstream status & progress", [{table:{head:["Workstream","BBI lead","Status","Actual / plan","This "+(mon?"month":"week"),"Next milestone"], rows:wsRows}}], mon ? "Section B – for leads and delivery managers" : null);
+  add((mon?"B2":"B3")+" · Accomplishments & plan", [{table:{head:["Team","Done this "+(mon?"month":"week"),"Planned next "+(mon?"month":"week")], rows:TEAMS.map(([tm,n]) => { const d = doneW.filter(w => w.team===tm).map(w => w.title), nx = impl.filter(t => T(t)===tm && t.s<=nextE && t.e>=nextS && LEAF[t.i].status!=="Completed").map(t => t.n);
+    return d.length || nx.length ? [n, d.slice(0,6).join("; ")+(d.length>6?" (+"+(d.length-6)+")":"") || "—", nx.slice(0,6).join("; ")+(nx.length>6?" (+"+(nx.length-6)+")":"") || "—"] : null; }).filter(Boolean)}}]);
+  if (!mon) add("B4 · Decisions required", decItems.length ? decItems : [{p:"No decision is needed this week."}]);
+  add((mon?"B3":"B5")+" · Issues & EBC dependencies", [issTable.table.rows.length ? issTable : {p:"No open issues, and none closed in this period."}, {p:"EBC dependencies tracker"}, ebcTable]);
+  buildLeaf(S.day);
+  return R;
+}
+const ragCell = v => /^(Green|Amber|Red)$/.test(v) ? chip(v, v.toLowerCase()==="green"?"green":v==="Amber"?"amber":"red") : /^(Complete|Done)$/.test(v) ? chip(v,"green") : /^Late/.test(v) ? chip(v,"red") : v==="Watch" ? chip(v,"amber") : v;
+function packEditDialog(kind) {
+  const C = rcfg(), M = C[kind] || {}, mon = kind==="monthly";
+  const msg = h("textarea",{id:"pk-msg", value: (mon ? M.keyMsg : M.headline) || "", placeholder: mon ? "Key message for the Steering Committee (2–3 sentences)" : "Headline for this week (2–3 sentences)"});
+  const ov = sel("pk-ov", [["","Automatic (worst dimension)"], ...RAGN.map(x=>[x,x])], M.overall || "");
+  const rows = DIMS.map(([k,n]) => { const o = (M.dims||{})[k] || {}; return {k, rag:sel("pk-r-"+k, [["","Auto"], ...RAGN.map(x=>[x,x])], o.rag||"", {"aria-label":n+" status"}), cm:h("input",{id:"pk-c-"+k, value:o.comment||"", placeholder:"Comment (blank = automatic)", style:"width:100%", "aria-label":n+" comment"}), n}; });
+  const decs = (C.decisions||[]).map(d => ({...d}));
+  const decBox = h("div");
+  const drawDecs = () => decBox.replaceChildren(...decs.map((d,j) => { const inp = (f, ph, ta) => { const e = h(ta?"textarea":"input",{value:d[f]||"", placeholder:ph, style:"width:100%"+(ta?";min-height:44px":""), "aria-label":ph}); e.addEventListener("input", () => d[f] = e.value); return e; };
+    const st = sel("pk-ds-"+j, [["open","Open"],["closed","Decided / closed"]], d.state||"open", {"aria-label":"Decision state"}); st.addEventListener("change", () => d.state = st.value);
+    const by = h("input",{type:"date", value:d.by||"", "aria-label":"Needed by"}); by.addEventListener("change", () => d.by = by.value);
+    return h("div",{class:"card",style:"margin:8px 0"}, h("div",{class:"row"}, inp("id","ID e.g. D-03"), by, st, h("button",{class:"btn s no",onclick:()=>{ decs.splice(j,1); drawDecs(); }},"Remove")),
+      inp("title","Decision needed"), inp("options","Options (A – …, B – …)", true), inp("rec","BBI recommendation"), inp("ifnot","If not decided"), inp("owner","Decision owner at EBC"), inp("risk","Linked risk, e.g. R-01")); }),
+    h("button",{class:"btn s",onclick:()=>{ decs.push({id:"D-"+String(decs.length+1).padStart(2,"0"), state:"open"}); drawDecs(); }},"Add a decision"));
+  drawDecs();
+  const m = modal("Edit the "+(mon?"monthly":"weekly")+" report", h("div",null,
+      h("p",{class:"meta"},"Everything else is filled from the hub. Leave a status on Auto to use the rule from the report's RAG definitions."),
+      field(mon ? "Key message" : "Headline", msg), field("Overall status", ov),
+      tbl(["Dimension","Status","Comment"], rows.map(x => h("tr",null, h("td",null,x.n), h("td",null,x.rag), h("td",null,x.cm))), false),
+      h("h3",{style:"margin-top:14px"},"Decisions for EBC / the Steering Committee"), h("p",{class:"meta"},"Shared by the weekly and monthly reports."), decBox),
+    h("button",{class:"btn p",onclick:async()=>{
+      const dims = {}; for (const x of rows) if (x.rag.value || x.cm.value.trim()) dims[x.k] = {rag:x.rag.value||null, comment:x.cm.value.trim()||null};
+      const v = {...M, dims, overall:ov.value||null, [mon?"keyMsg":"headline"]:msg.value.trim()};
+      if (await put("config/report", {...C, [kind]:v, decisions:decs.filter(d => (d.title||"").trim()), at:Date.now(), by:S.me.id})) { m.remove(); toast("Saved."); } }},"Save"));
+  m.querySelector(".modal > div").style.maxWidth = "860px";
+}
+function viewPack() {
+  const kind = S.pk || "weekly", R = buildPack(kind), U = R.ui, w = h("div");
+  w.append(h("div",{class:"hero"}, h("div",null, h("p",{class:"meta",style:"margin:0 0 4px"},"Project Status Report · Enterprise Data & Analytics Platform · delivery manager only"), h("h1",null, R.title), h("p",{class:"sub",style:"margin:0"}, R.p.label+" · status as of "+fmt(U.D))),
+    h("div",null, h("div",{class:"row between"}, h("span",{class:"meta"},"Overall status"+(U.prevOverall ? " (was "+U.prevOverall+")" : "")), ragCell(U.overall)), pbar(U.r.pct, U.r.exp, U.overall==="Red"?"red":U.overall==="Amber"?"amber":"green"), h("div",{class:"meta"}, U.r.pct+"% complete · plan "+U.r.exp+"%"))));
+  w.append(h("div",{class:"row",style:"margin-bottom:14px"}, seg("Report", [["weekly","Weekly (Section B)"],["monthly","Monthly – Steering Committee (A + B)"]], kind, k => { S.pk = k; render(); }),
+    S.canWrite ? h("button",{class:"btn p",onclick:()=>packEditDialog(kind)},"Edit message, statuses & decisions") : null,
+    h("button",{class:"btn",onclick:async()=>{ const txt = reportText(R); try { await navigator.clipboard.writeText(txt); toast("Report copied."); } catch { const ta = h("textarea",{id:"copy-pk", style:"min-height:260px", value:txt}); modal("Copy the report", h("div",null, ta), null); ta.select(); } }},"Copy text"),
+    S.dl ? h("button",{class:"btn",onclick:()=>saveFile("EBC_Status_Report_"+(kind==="monthly"?"Monthly_":"Weekly_")+R.p.file+".html", reportHtml(R))},"Download (.html, opens in Word)") : null));
+  w.append(h("p",{class:"meta"},"Filled automatically from the plan, work items, risks & issues, change requests and tickets for the day shown at the top. Use the date arrows to produce last week's or last month's edition."));
+  const out = h("div",{class:"rep"});
+  out.append(h("h2",null, kind==="monthly" ? "Key message" : "Headline"), h("ul",null, R.auto.map(x => h("li",null,x))));
+  for (const s of R.sections) {
+    if (s.band) out.append(h("p",{class:"note",style:"margin-top:22px;font-weight:bold"}, s.band));
+    out.append(h("h2",null, s.h));
+    for (const it of s.items) { if (it.p) out.append(h("p",{class:"pre"}, it.p)); if (it.ul) out.append(it.ul.length ? h("ul",null, it.ul.map(x => h("li",null,x))) : h("p",{class:"meta"},"None."));
+      if (it.table) out.append(tbl(it.table.head, it.table.rows.map(row => h("tr",null, row.map(x => h("td",null, ragCell(x))))))); }
+  }
+  w.append(out);
+  return w;
+}
+
 /* ---------- day + routing ---------- */
 function setDay(d) { if (!d) return; S.day = d; S.preStart = false; S.dayAuto = false; subDay(); render(); }
 $("#day").addEventListener("change", e => setDay(e.target.value));
@@ -1967,6 +2217,8 @@ async function boot() {
   for (const k of ["claims","work","comments","changes","decisions","status","issues","tickets","tmsgs"]) listen(db.collection(k), k);
   db.collection("plan").onSnapshot(snap => { const m = {}; snap.docs.forEach(d => { m[d.id] = d.data(); }); S.planDocs = m; applyPlan(); schedule(); }, () => {});
   db.doc("config/project").onSnapshot(snap => { S.cfg = snap.exists ? snap.data() : null; applyPlan(); schedule(); }, () => {});
+  db.doc("config/customer").onSnapshot(snap => { S.ccfg = snap.exists ? snap.data() : null; schedule(); }, () => {});
+  db.doc("config/report").onSnapshot(snap => { S.rcfg = snap.exists ? snap.data() : null; schedule(); }, () => {});
   const since = Date.now() - 60*864e5;
   listen(db.collection("chat_team").where("at", ">=", since), "chatT");
   if (S.me.isOwner || S.admin) listen(db.collection("chat_leads").where("at", ">=", since), "chatL");
