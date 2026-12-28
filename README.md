@@ -1,26 +1,15 @@
-# BBI-EBC-Projects_Hub
+# BBI Projects
 
-**EBC Project Hub** – a project work hub for the EBC Enterprise Data & Analytics Platform, delivered by BBI.
+One hub for delivery projects. Each project has its own plan, teams, people, sign-ins, documents, tickets, risks, reports and customer view.
 
-Owner: **Mostafa Madkour** (Delivery manager, BBI)
+- **Live demo:** https://mostafaalimadkour-rgb.github.io/BBI-EBC-Projects_Hub/
+- **Sign-in demo:** https://mostafaalimadkour-rgb.github.io/BBI-EBC-Projects_Hub/?guest
+- **Previous version (EBC Project Hub):** https://mostafaalimadkour-rgb.github.io/BBI-EBC-Projects_Hub/ebc-v1/
 
-## What it does
+## This is a demo copy
 
-- Project summary with the plan timeline and the deliverables of each step
-- Plan (WBS) v0.13 with owners, percent complete, Gantt and milestones
-- Teams board, people cards and workload
-- Daily status for each task (done, not done, challenge, risk)
-- Risks & issues (RAID), change requests and tickets between teams
-- Daily, weekly and monthly reports, team chat and leads chat
+It runs on `demo.json`, a made-up project. What a visitor changes stays in that visitor's own browser: it is not saved for anyone else. Do not put real customer data or real passwords here, because the page and this repository are public.
 
-## How it runs
+The sign-in demo uses made-up accounts: `manager`, `lead`, `engineer` and `customer`, all with the password `Sample-2026`.
 
-`index.html` is a single page. The shared data (people, work, daily status, tickets, chats) is stored in the hub's database inside Claude, so it works fully only when opened as the Claude artifact. Opened on its own, the page shows the plan but not the team's data.
-
-## Plan changes in v0.13
-
-- Security gate before use case 1 goes live (5.2.11.4)
-- LLM hosting decision milestone (5.2.15)
-- EBC Dev readiness gate (3.1.1.5)
-- Data management scope renumbered from 6 to 4.3
-- Knowledge transfer extended to 2 weeks (10 working days)
+The working hub, with shared data and file uploads, runs inside Claude.
